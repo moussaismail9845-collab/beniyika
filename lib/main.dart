@@ -12,6 +12,7 @@ const _supabaseUrl = 'https://tpxdqwaftkvkibesglqw.supabase.co';
 const _supabaseKey = 'sb_publishable_Y2ppf6tn3MZm-kAkWJl4Gg_fkFoC2Ei';
 const _ink = Color(0xFF173B3A);
 const _teal = Color(0xFF178F83);
+const _requestTimeout = Duration(seconds: 20);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -129,29 +130,36 @@ class _AuthScreenState extends State<AuthScreen> {
     try {
       if (_isSignUp) {
         final name = _nameController.text.trim();
-        final response = await widget.client.auth.signUp(
-          email: _emailController.text.trim(),
-          password: _passwordController.text,
-          data: {'full_name': name, 'role': _role},
-        );
+        final response = await widget.client.auth
+            .signUp(
+              email: _emailController.text.trim(),
+              password: _passwordController.text,
+              data: {'full_name': name, 'role': _role},
+            )
+            .timeout(_requestTimeout);
         final user = response.user;
         if (user == null) {
           throw StateError('signup_failed');
         }
         if (response.session != null) {
-          await widget.client.from('profiles').upsert({
-            'id': user.id,
-            'full_name': name,
-            'role': _role,
-          }, onConflict: 'id');
+          await widget.client
+              .from('profiles')
+              .upsert({
+                'id': user.id,
+                'full_name': name,
+                'role': _role,
+              }, onConflict: 'id')
+              .timeout(_requestTimeout);
         } else if (mounted) {
           _showMessage(context.l10n.text('signup_created'));
         }
       } else {
-        await widget.client.auth.signInWithPassword(
-          email: _emailController.text.trim(),
-          password: _passwordController.text,
-        );
+        await widget.client.auth
+            .signInWithPassword(
+              email: _emailController.text.trim(),
+              password: _passwordController.text,
+            )
+            .timeout(_requestTimeout);
       }
     } catch (error) {
       if (mounted) _showMessage(_friendlyError(error));
@@ -656,7 +664,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         .from('profiles')
         .select('full_name, phone, role')
         .eq('id', widget.user.id)
-        .maybeSingle();
+        .maybeSingle()
+        .timeout(_requestTimeout);
 
     if (profile == null) {
       final metadata = widget.user.userMetadata ?? const <String, dynamic>{};
@@ -665,17 +674,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (name is String &&
           name.trim().isNotEmpty &&
           const ['admin', 'owner', 'staff', 'customer'].contains(role)) {
-        await widget.client.from('profiles').upsert({
-          'id': widget.user.id,
-          'full_name': name.trim(),
-          'phone': metadata['phone'],
-          'role': role,
-        }, onConflict: 'id');
+        await widget.client
+            .from('profiles')
+            .upsert({
+              'id': widget.user.id,
+              'full_name': name.trim(),
+              'phone': metadata['phone'],
+              'role': role,
+            }, onConflict: 'id')
+            .timeout(_requestTimeout);
         profile = await widget.client
             .from('profiles')
             .select('full_name, phone, role')
             .eq('id', widget.user.id)
-            .maybeSingle();
+            .maybeSingle()
+            .timeout(_requestTimeout);
       }
     }
 
@@ -692,6 +705,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Scaffold(
+            appBar: AppBar(
+              title: const Text('Beni Yıka'),
+              actions: [
+                IconButton(
+                  tooltip: context.l10n.text('sign_out'),
+                  onPressed: widget.client.auth.signOut,
+                  icon: const Icon(Icons.logout),
+                ),
+              ],
+            ),
             body: _ProfileError(
               error: snapshot.error!,
               onRetry: () => setState(() => _profile = _loadProfile()),
@@ -699,7 +722,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
           );
         }
         if (!snapshot.hasData) {
-          return const Scaffold(
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('Beni Yıka'),
+              actions: [
+                IconButton(
+                  tooltip: context.l10n.text('sign_out'),
+                  onPressed: widget.client.auth.signOut,
+                  icon: const Icon(Icons.logout),
+                ),
+              ],
+            ),
             body: Center(child: CircularProgressIndicator()),
           );
         }

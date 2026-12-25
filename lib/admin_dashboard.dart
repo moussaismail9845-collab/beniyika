@@ -5,6 +5,8 @@ import 'app_language.dart';
 import 'app_localizations.dart';
 import 'dashboard_common.dart';
 
+const _initialQueryTimeout = Duration(seconds: 20);
+
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key, required this.client, required this.user});
 
@@ -21,8 +23,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
   Future<_AdminData> _loadData() async {
     final results = await Future.wait([
-      widget.client.from('washes').select(),
-      widget.client.from('wash_complaints').select(),
+      widget.client.from('washes').select().timeout(_initialQueryTimeout),
+      widget.client
+          .from('wash_complaints')
+          .select()
+          .timeout(_initialQueryTimeout),
     ]);
     return _AdminData(
       washes: (results[0] as List).cast<Map<String, dynamic>>(),

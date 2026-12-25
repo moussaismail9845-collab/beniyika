@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -8,6 +9,31 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_localizations.dart';
 import 'app_language.dart';
 import 'dashboard_common.dart';
+
+const _initialRequestTimeout = Duration(seconds: 20);
+const _locationRequestTimeout = Duration(seconds: 15);
+
+Future<Position> _captureWashPosition() async {
+  if (!await Geolocator.isLocationServiceEnabled().timeout(
+    _locationRequestTimeout,
+  )) {
+    throw StateError('Location services are disabled.');
+  }
+
+  var permission = await Geolocator.checkPermission().timeout(
+    _locationRequestTimeout,
+  );
+  if (permission == LocationPermission.denied) {
+    permission = await Geolocator.requestPermission().timeout(
+      _locationRequestTimeout,
+    );
+  }
+  if (permission == LocationPermission.denied ||
+      permission == LocationPermission.deniedForever) {
+    throw StateError('Location access was not granted.');
+  }
+  return Geolocator.getCurrentPosition().timeout(_locationRequestTimeout);
+}
 
 class OwnerDashboard extends StatefulWidget {
   const OwnerDashboard({
@@ -53,9 +79,15 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     if (widget.isStaff) {
       final washId = widget.staffWashId;
       if (washId == null || washId.isEmpty) return Future.value(null);
-      return query.eq('id', washId).maybeSingle();
+      return query
+          .eq('id', washId)
+          .maybeSingle()
+          .timeout(_initialRequestTimeout);
     }
-    return query.eq('owner_id', widget.user.id).maybeSingle();
+    return query
+        .eq('owner_id', widget.user.id)
+        .maybeSingle()
+        .timeout(_initialRequestTimeout);
   }
 
   Future<void> _refreshWash() async {
@@ -68,11 +100,25 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       future: _washFuture,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return _OwnerError(error: snapshot.error!, onRetry: _refreshWash);
+          return _OwnerError(
+            error: snapshot.error!,
+            onRetry: _refreshWash,
+            client: widget.client,
+          );
         }
         if (!snapshot.hasData) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('Beni Yıka'),
+              actions: [
+                IconButton(
+                  tooltip: context.l10n.text('sign_out'),
+                  onPressed: widget.client.auth.signOut,
+                  icon: const Icon(Icons.logout),
+                ),
+              ],
+            ),
+            body: const Center(child: CircularProgressIndicator()),
           );
         }
         final wash = snapshot.data;
@@ -146,7 +192,11 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             ],
           ),
           body: snapshot.hasError
-              ? _OwnerError(error: snapshot.error!, onRetry: _refreshWash)
+              ? _OwnerError(
+                  error: snapshot.error!,
+                  onRetry: _refreshWash,
+                  client: widget.client,
+                )
               : IndexedStack(
                   index: _tab,
                   children: [
@@ -367,6 +417,9 @@ class _WashSetupFormState extends State<_WashSetupForm> {
   final _phone = TextEditingController();
   final _address = TextEditingController();
   bool _saving = false;
+  bool _capturingLocation = false;
+  double? _latitude;
+  double? _longitude;
 
   @override
   void dispose() {
@@ -387,6 +440,8 @@ class _WashSetupFormState extends State<_WashSetupForm> {
         'city': _city.text.trim(),
         'phone': _phone.text.trim(),
         'address': _address.text.trim(),
+        'latitude': _latitude,
+        'longitude': _longitude,
         'is_open': true,
         'is_busy': false,
       });
@@ -401,11 +456,43 @@ class _WashSetupFormState extends State<_WashSetupForm> {
     }
   }
 
+  Future<void> _captureLocation() async {
+    setState(() => _capturingLocation = true);
+    try {
+      final position = await _captureWashPosition();
+      if (!mounted) return;
+      setState(() {
+        _latitude = position.latitude;
+        _longitude = position.longitude;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Wash coordinates captured.')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _capturingLocation = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.isStaff) {
-      return const Scaffold(
-        body: Center(
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Beni Yıka'),
+          actions: [
+            IconButton(
+              tooltip: context.l10n.text('sign_out'),
+              onPressed: widget.client.auth.signOut,
+              icon: const Icon(Icons.logout),
+            ),
+          ],
+        ),
+        body: const Center(
           child: Padding(
             padding: EdgeInsets.all(24),
             child: Text(
@@ -419,7 +506,14 @@ class _WashSetupFormState extends State<_WashSetupForm> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Set up your car wash'),
-        actions: const [LanguageSwitcher()],
+        actions: [
+          const LanguageSwitcher(),
+          IconButton(
+            tooltip: context.l10n.text('sign_out'),
+            onPressed: widget.client.auth.signOut,
+            icon: const Icon(Icons.logout),
+          ),
+        ],
       ),
       body: Center(
         child: ConstrainedBox(
@@ -461,9 +555,26 @@ class _WashSetupFormState extends State<_WashSetupForm> {
                     decoration: const InputDecoration(labelText: 'Address'),
                     validator: _required,
                   ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _capturingLocation ? null : _captureLocation,
+                    icon: _capturingLocation
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.my_location),
+                    label: const Text('Capture wash GPS coordinates'),
+                  ),
+                  if (_latitude != null && _longitude != null)
+                    Text(
+                      'Location: ${_latitude!.toStringAsFixed(6)}, '
+                      '${_longitude!.toStringAsFixed(6)}',
+                      textAlign: TextAlign.center,
+                    ),
                   const SizedBox(height: 20),
                   FilledButton(
-                    onPressed: _saving ? null : _create,
+                    onPressed: _saving || _capturingLocation ? null : _create,
                     child: _saving
                         ? const CircularProgressIndicator()
                         : const Text('Create wash'),
@@ -845,14 +956,28 @@ class _TicketCard extends StatelessWidget {
 }
 
 class _OwnerError extends StatelessWidget {
-  const _OwnerError({required this.error, required this.onRetry});
+  const _OwnerError({
+    required this.error,
+    required this.onRetry,
+    required this.client,
+  });
 
   final Object error;
   final VoidCallback onRetry;
+  final SupabaseClient client;
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Beni Yıka')),
+    appBar: AppBar(
+      title: const Text('Beni Yıka'),
+      actions: [
+        IconButton(
+          tooltip: context.l10n.text('sign_out'),
+          onPressed: client.auth.signOut,
+          icon: const Icon(Icons.logout),
+        ),
+      ],
+    ),
     body: Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -1393,9 +1518,12 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
     text: widget.wash['loyalty_offer']?.toString(),
   );
   bool _saving = false;
+  bool _capturingLocation = false;
   bool _open = true;
   bool _busy = false;
   String? _logoUrl;
+  double? _latitude;
+  double? _longitude;
 
   @override
   void initState() {
@@ -1403,6 +1531,12 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
     _open = widget.wash['is_open'] == true;
     _busy = widget.wash['is_busy'] == true;
     _logoUrl = widget.wash['logo_url']?.toString();
+    _latitude = widget.wash['latitude'] == null
+        ? null
+        : asDouble(widget.wash['latitude']);
+    _longitude = widget.wash['longitude'] == null
+        ? null
+        : asDouble(widget.wash['longitude']);
   }
 
   @override
@@ -1435,6 +1569,8 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
             'phone': _phone.text.trim(),
             'city': _city.text.trim(),
             'address': _address.text.trim(),
+            'latitude': _latitude,
+            'longitude': _longitude,
             'is_open': _open,
             'is_busy': _busy,
             'owner_pin': _ownerPin.text.trim().isEmpty
@@ -1465,6 +1601,37 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
       }
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _captureAndSaveLocation() async {
+    setState(() => _capturingLocation = true);
+    try {
+      final position = await _captureWashPosition();
+      await widget.client
+          .from('washes')
+          .update({
+            'latitude': position.latitude,
+            'longitude': position.longitude,
+          })
+          .eq('id', widget.wash['id'])
+          .timeout(_initialRequestTimeout);
+      if (!mounted) return;
+      setState(() {
+        _latitude = position.latitude;
+        _longitude = position.longitude;
+      });
+      widget.onSaved();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Wash coordinates saved.')));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _capturingLocation = false);
     }
   }
 
@@ -1545,6 +1712,26 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
                   ),
                   _settingField(_city, 'City'),
                   _settingField(_address, 'Address'),
+                  OutlinedButton.icon(
+                    onPressed: _capturingLocation || _saving
+                        ? null
+                        : _captureAndSaveLocation,
+                    icon: _capturingLocation
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.my_location),
+                    label: const Text('Capture and save GPS coordinates'),
+                  ),
+                  if (_latitude != null && _longitude != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Text(
+                        'Location: ${_latitude!.toStringAsFixed(6)}, '
+                        '${_longitude!.toStringAsFixed(6)}',
+                      ),
+                    ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Open'),
@@ -1606,7 +1793,7 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
             ),
             const SizedBox(height: 8),
             FilledButton(
-              onPressed: _saving ? null : _save,
+              onPressed: _saving || _capturingLocation ? null : _save,
               child: _saving
                   ? const CircularProgressIndicator()
                   : const Text('Save settings'),

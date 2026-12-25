@@ -9,6 +9,9 @@ import 'app_language.dart';
 import 'app_localizations.dart';
 import 'dashboard_common.dart';
 
+const _initialQueryTimeout = Duration(seconds: 20);
+const _locationCallTimeout = Duration(seconds: 15);
+
 class CustomerDashboard extends StatefulWidget {
   const CustomerDashboard({
     super.key,
@@ -30,6 +33,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   Position? _position;
   String? _city;
   String? _locationMessage;
+  Object? _loadError;
   bool _loading = true;
   bool _showAllCities = false;
   int _tab = 0;
@@ -51,20 +55,25 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     try {
       final results = await Future.wait([
-        widget.client.from('washes').select(),
+        widget.client.from('washes').select().timeout(_initialQueryTimeout),
         widget.client
             .from('wash_tickets')
             .select()
             .eq('customer_id', widget.user.id)
             .order('created_at', ascending: false)
-            .limit(500),
+            .limit(500)
+            .timeout(_initialQueryTimeout),
         widget.client
             .from('customer_favorites')
             .select()
-            .eq('customer_id', widget.user.id),
+            .eq('customer_id', widget.user.id)
+            .timeout(_initialQueryTimeout),
       ]);
       if (!mounted) return;
       setState(() {
@@ -78,7 +87,10 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       });
     } catch (error) {
       if (mounted) {
-        setState(() => _loading = false);
+        setState(() {
+          _loading = false;
+          _loadError = error;
+        });
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error.toString())));
       }
@@ -88,24 +100,35 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
 
   Future<void> _detectLocation() async {
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        setState(() => _locationMessage = 'Location services are disabled.');
+      if (!await Geolocator.isLocationServiceEnabled().timeout(
+        _locationCallTimeout,
+      )) {
+        if (mounted) {
+          setState(() => _locationMessage = 'Location services are disabled.');
+        }
         return;
       }
-      var permission = await Geolocator.checkPermission();
+      var permission = await Geolocator.checkPermission().timeout(
+        _locationCallTimeout,
+      );
       if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
+        permission = await Geolocator.requestPermission().timeout(
+          _locationCallTimeout,
+        );
       }
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
-        setState(() => _locationMessage = 'Location access was not granted.');
+        if (mounted) {
+          setState(() => _locationMessage = 'Location access was not granted.');
+        }
         return;
       }
-      final position = await Geolocator.getCurrentPosition();
-      final placemarks = await Geocoding().placemarkFromCoordinates(
-        position.latitude,
-        position.longitude,
+      final position = await Geolocator.getCurrentPosition().timeout(
+        _locationCallTimeout,
       );
+      final placemarks = await Geocoding()
+          .placemarkFromCoordinates(position.latitude, position.longitude)
+          .timeout(_locationCallTimeout);
       final place = placemarks.firstOrNull;
       if (!mounted) return;
       setState(() {
@@ -353,6 +376,24 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
+          : _loadError != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_loadError.toString(), textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: _load,
+                      icon: const Icon(Icons.refresh),
+                      label: Text(context.l10n.text('retry')),
+                    ),
+                  ],
+                ),
+              ),
+            )
           : IndexedStack(index: _tab, children: [_discover(), _history()]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
