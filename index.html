@@ -45,6 +45,17 @@
 
   <title>Beni Yıka</title>
   <link rel="manifest" href="manifest.json">
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then((registrations) =>
+        Promise.all(
+          registrations.map((registration) => registration.unregister()),
+        ),
+      ).catch((error) => {
+        console.error('Could not unregister old service workers:', error);
+      });
+    }
+  </script>
 </head>
 <body>
   <!--
