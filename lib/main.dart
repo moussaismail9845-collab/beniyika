@@ -16,6 +16,7 @@ const _ink = Color(0xFF173B3A);
 const _teal = Color(0xFF178F83);
 const _requestTimeout = Duration(seconds: 20);
 const _profileQueryTimeout = Duration(seconds: 5);
+const _profileRoles = {'admin', 'owner', 'staff', 'customer'};
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -166,6 +167,11 @@ class _AuthScreenState extends State<AuthScreen> {
               }, onConflict: 'id')
               .timeout(_requestTimeout);
         } else if (mounted) {
+          setState(() {
+            _isSignUp = false;
+            _nameController.clear();
+            _passwordController.clear();
+          });
           _showMessage(context.l10n.text('signup_created'));
         }
       } else {
@@ -666,201 +672,87 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  late Future<Map<String, dynamic>> _profile;
-  Object? _profileLoadError;
-  bool _profileErrorShown = false;
+  late String _role;
 
   @override
   void initState() {
     super.initState();
-    _profile = _loadProfile();
+    _role = widget.user.userMetadata?['role']?.toString() ?? 'owner';
+    unawaited(_syncProfile(widget.user));
   }
 
-  Future<Map<String, dynamic>> _loadProfile() async {
+  @override
+  void didUpdateWidget(covariant ProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.id != widget.user.id) {
+      _role = widget.user.userMetadata?['role']?.toString() ?? 'owner';
+      unawaited(_syncProfile(widget.user));
+    }
+  }
+
+  Future<void> _syncProfile(User user) async {
+    final metadata = user.userMetadata ?? const <String, dynamic>{};
     try {
       final profile = await widget.client
           .from('profiles')
           .select('full_name, phone, role')
-          .eq('id', widget.user.id)
+          .eq('id', user.id)
           .maybeSingle()
           .timeout(_profileQueryTimeout);
-      if (profile != null) return profile;
+      if (!mounted || widget.user.id != user.id) return;
 
-      final metadata = widget.user.userMetadata ?? const <String, dynamic>{};
+      if (profile != null) {
+        final role = profile['role']?.toString();
+        if (role != null && role != _role) {
+          setState(() => _role = role);
+        }
+        return;
+      }
+
       final name = metadata['full_name'];
-      final role = metadata['role'];
+      final role = metadata['role']?.toString();
       if (name is String &&
           name.trim().isNotEmpty &&
-          const ['admin', 'owner', 'staff', 'customer'].contains(role)) {
+          _profileRoles.contains(role)) {
         await widget.client
             .from('profiles')
             .upsert({
-              'id': widget.user.id,
+              'id': user.id,
               'full_name': name.trim(),
               'phone': metadata['phone'],
               'role': role,
             }, onConflict: 'id')
             .timeout(_profileQueryTimeout);
-        return {
-          'full_name': name.trim(),
-          'phone': metadata['phone'],
-          'role': role,
-        };
+        return;
       }
 
-      return _profileFallback(StateError('profile_missing'));
-    } catch (error) {
-      return _profileFallback(error);
+      debugPrint('No profile row found; continuing with account metadata.');
+    } catch (error, stackTrace) {
+      debugPrint('Background profile sync failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
     }
   }
 
-  Map<String, dynamic> _profileFallback(Object error) {
-    _profileLoadError = error;
-    return {'role': widget.user.userMetadata?['role'] ?? 'owner'};
-  }
-
-  void _showProfileFallbackMessage(BuildContext context) {
-    final error = _profileLoadError;
-    if (error == null || _profileErrorShown) return;
-    _profileErrorShown = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final detail = error is TimeoutException
-          ? 'Profile query timed out after 5 seconds.'
-          : error is PostgrestException
-          ? error.message
-          : error is AuthException
-          ? error.message
-          : error is StateError && error.message == 'profile_missing'
-          ? context.l10n.text('profile_missing')
-          : error.toString();
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            duration: const Duration(seconds: 12),
-            content: Text(
-              'Profile lookup failed: $detail '
-              'Opening your dashboard using account metadata.',
-            ),
-          ),
-        );
-    });
-  }
-
-  void _retryProfile() {
-    setState(() {
-      _profileLoadError = null;
-      _profileErrorShown = false;
-      _profile = _loadProfile();
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<Map<String, dynamic>>(
-      future: _profile,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Scaffold(
-            appBar: AppBar(
-              title: const Text('Beni Yıka'),
-              actions: [
-                IconButton(
-                  tooltip: context.l10n.text('sign_out'),
-                  onPressed: widget.client.auth.signOut,
-                  icon: const Icon(Icons.logout),
-                ),
-              ],
-            ),
-            body: _ProfileError(error: snapshot.error!, onRetry: _retryProfile),
-          );
-        }
-        if (!snapshot.hasData) {
-          return Scaffold(
-            appBar: AppBar(
-              title: const Text('Beni Yıka'),
-              actions: [
-                IconButton(
-                  tooltip: context.l10n.text('sign_out'),
-                  onPressed: widget.client.auth.signOut,
-                  icon: const Icon(Icons.logout),
-                ),
-              ],
-            ),
-            body: Center(child: CircularProgressIndicator()),
-          );
-        }
-        _showProfileFallbackMessage(context);
-        final profile = snapshot.data!;
-        return switch (profile['role']) {
-          'admin' => AdminDashboard(client: widget.client, user: widget.user),
-          'owner' => OwnerDashboard(client: widget.client, user: widget.user),
-          'staff' => OwnerDashboard(
-            client: widget.client,
-            user: widget.user,
-            isStaff: true,
-            staffWashId: widget.user.userMetadata?['wash_id']?.toString(),
-          ),
-          'customer' => CustomerDashboard(
-            client: widget.client,
-            user: widget.user,
-          ),
-          _ => Scaffold(
-            appBar: AppBar(
-              title: const Text('Beni Yıka'),
-              actions: const [LanguageSwitcher()],
-            ),
-            body: Center(child: Text(context.l10n.text('unknown_role'))),
-          ),
-        };
-      },
-    );
-  }
-}
-
-String _errorMessage(Object error, BuildContext context) {
-  if (error is AuthException) return error.message;
-  if (error is PostgrestException) return error.message;
-  if (error is StateError) {
-    return error.message == 'profile_missing'
-        ? context.l10n.text('profile_missing')
-        : error.message.toString();
-  }
-  return context.l10n.text('operation_error');
-}
-
-class _ProfileError extends StatelessWidget {
-  const _ProfileError({required this.error, required this.onRetry});
-
-  final Object error;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.error_outline, color: Colors.redAccent, size: 42),
-          const SizedBox(height: 12),
-          Text(
-            error is StateError && error.toString().contains('profile_missing')
-                ? context.l10n.text('profile_missing')
-                : error is AuthException || error is PostgrestException
-                ? _errorMessage(error, context)
-                : context.l10n.text('load_error'),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: onRetry,
-            icon: const Icon(Icons.refresh),
-            label: Text(context.l10n.text('retry')),
-          ),
-        ],
+    return switch (_role) {
+      'admin' => AdminDashboard(client: widget.client, user: widget.user),
+      'owner' => OwnerDashboard(client: widget.client, user: widget.user),
+      'staff' => OwnerDashboard(
+        client: widget.client,
+        user: widget.user,
+        isStaff: true,
+        staffWashId: widget.user.userMetadata?['wash_id']?.toString(),
       ),
-    );
+      'customer' => CustomerDashboard(client: widget.client, user: widget.user),
+      _ => Scaffold(
+        appBar: AppBar(
+          title: const Text('Beni Yıka'),
+          actions: const [LanguageSwitcher()],
+        ),
+        body: Center(child: Text(context.l10n.text('unknown_role'))),
+      ),
+    };
   }
 }
 
