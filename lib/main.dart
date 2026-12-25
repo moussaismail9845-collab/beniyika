@@ -19,7 +19,19 @@ const _profileQueryTimeout = Duration(seconds: 5);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: _supabaseUrl, publishableKey: _supabaseKey);
+  try {
+    await Supabase.initialize(
+      url: _supabaseUrl,
+      publishableKey: _supabaseKey,
+      authOptions: const FlutterAuthClientOptions(
+        authFlowType: AuthFlowType.implicit,
+        autoRefreshToken: true,
+      ),
+    ).timeout(const Duration(seconds: 5));
+  } catch (error, stackTrace) {
+    debugPrint('Supabase initialization did not complete: $error');
+    debugPrintStack(stackTrace: stackTrace);
+  }
   runApp(MyApp(client: Supabase.instance.client));
 }
 
