@@ -1,0 +1,2325 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'app_localizations.dart';
+import 'app_language.dart';
+import 'dashboard_common.dart';
+
+class OwnerDashboard extends StatefulWidget {
+  const OwnerDashboard({
+    super.key,
+    required this.client,
+    required this.user,
+    this.isStaff = false,
+    this.staffWashId,
+  });
+
+  final SupabaseClient client;
+  final User user;
+  final bool isStaff;
+  final String? staffWashId;
+
+  @override
+  State<OwnerDashboard> createState() => _OwnerDashboardState();
+}
+
+class _OwnerDashboardState extends State<OwnerDashboard> {
+  late Future<Map<String, dynamic>?> _washFuture;
+  Timer? _clock;
+  int _tab = 0;
+  List<Map<String, dynamic>>? _previousTickets;
+
+  @override
+  void initState() {
+    super.initState();
+    _washFuture = _loadWash();
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  Future<Map<String, dynamic>?> _loadWash() {
+    final query = widget.client.from('washes').select();
+    if (widget.isStaff) {
+      final washId = widget.staffWashId;
+      if (washId == null || washId.isEmpty) return Future.value(null);
+      return query.eq('id', washId).maybeSingle();
+    }
+    return query.eq('owner_id', widget.user.id).maybeSingle();
+  }
+
+  Future<void> _refreshWash() async {
+    setState(() => _washFuture = _loadWash());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Map<String, dynamic>?>(
+      future: _washFuture,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _OwnerError(error: snapshot.error!, onRetry: _refreshWash);
+        }
+        if (!snapshot.hasData) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final wash = snapshot.data;
+        if (wash == null) {
+          return _WashSetupForm(
+            client: widget.client,
+            ownerId: widget.user.id,
+            isStaff: widget.isStaff,
+            onCreated: _refreshWash,
+          );
+        }
+        return _buildDashboard(wash);
+      },
+    );
+  }
+
+  Widget _buildDashboard(Map<String, dynamic> wash) {
+    final washId = wash['id'].toString();
+    final stream = widget.client
+        .from('wash_tickets')
+        .stream(primaryKey: ['id'])
+        .eq('wash_id', washId);
+    return StreamBuilder<List<Map<String, dynamic>>>(
+      stream: stream,
+      builder: (context, snapshot) {
+        final tickets = snapshot.data ?? const <Map<String, dynamic>>[];
+        if (snapshot.hasData) _observeNotifications(tickets);
+        final unreadCount = tickets
+            .where(
+              (ticket) =>
+                  ticket['inquiry_unread'] == true ||
+                  ticket['review_unread'] == true,
+            )
+            .length;
+        final appointmentCount = tickets
+            .where(
+              (ticket) =>
+                  ticket['status'] == 'booked' &&
+                  ticket['is_appointment'] == true,
+            )
+            .length;
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(
+              wash['name']?.toString().trim().isNotEmpty == true
+                  ? wash['name'].toString()
+                  : 'Beni Yıka',
+              overflow: TextOverflow.ellipsis,
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Notifications',
+                onPressed: () => _showNotifications(wash, tickets),
+                icon: Badge(
+                  isLabelVisible: unreadCount > 0,
+                  label: Text(unreadCount.toString()),
+                  child: const Icon(Icons.notifications_outlined),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Wash settings',
+                onPressed: () => _openSettings(wash),
+                icon: const Icon(Icons.settings_outlined),
+              ),
+              const LanguageSwitcher(),
+              IconButton(
+                tooltip: context.l10n.text('sign_out'),
+                onPressed: widget.client.auth.signOut,
+                icon: const Icon(Icons.logout),
+              ),
+            ],
+          ),
+          body: snapshot.hasError
+              ? _OwnerError(error: snapshot.error!, onRetry: _refreshWash)
+              : IndexedStack(
+                  index: _tab,
+                  children: [
+                    _ActiveBoard(
+                      wash: wash,
+                      tickets: tickets,
+                      client: widget.client,
+                      onAdd: () => _addTicket(wash),
+                      onChangeStatus: _advance,
+                    ),
+                    _AppointmentsTab(
+                      wash: wash,
+                      tickets: tickets,
+                      onChangeStatus: _advance,
+                    ),
+                    _CashReportsTab(client: widget.client, wash: wash),
+                  ],
+                ),
+          floatingActionButton: _tab == 0
+              ? FloatingActionButton.extended(
+                  onPressed: () => _addTicket(wash),
+                  icon: const Icon(Icons.add),
+                  label: const Text('+ Araç Ekle'),
+                )
+              : null,
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _tab,
+            onDestinationSelected: (index) => setState(() => _tab = index),
+            destinations: [
+              NavigationDestination(
+                icon: Icon(Icons.view_column_outlined),
+                selectedIcon: Icon(Icons.view_column),
+                label: 'Aktif Araçlar',
+              ),
+              NavigationDestination(
+                icon: _PulseBadge(
+                  count: appointmentCount,
+                  child: const Icon(Icons.event_outlined),
+                ),
+                selectedIcon: _PulseBadge(
+                  count: appointmentCount,
+                  child: const Icon(Icons.event),
+                ),
+                label: 'Randevular',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.payments_outlined),
+                selectedIcon: Icon(Icons.payments),
+                label: 'Kasa & Raporlar',
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _observeNotifications(List<Map<String, dynamic>> tickets) {
+    final previous = _previousTickets;
+    _previousTickets = tickets
+        .map((ticket) => Map<String, dynamic>.from(ticket))
+        .toList();
+    if (previous == null) return;
+    final oldById = {for (final row in previous) row['id'].toString(): row};
+    final hasNewEvent = tickets.any((ticket) {
+      final old = oldById[ticket['id'].toString()];
+      return old == null && ticket['status'] == 'booked' ||
+          old != null &&
+              (ticket['inquiry_unread'] == true &&
+                      old['inquiry_unread'] != true ||
+                  ticket['review_unread'] == true &&
+                      old['review_unread'] != true);
+    });
+    if (hasNewEvent) {
+      unawaited(HapticFeedback.mediumImpact());
+      unawaited(SystemSound.play(SystemSoundType.alert));
+    }
+  }
+
+  Future<void> _advance(
+    Map<String, dynamic> ticket,
+    String nextStatus, {
+    String? paymentMethod,
+  }) async {
+    try {
+      await widget.client.rpc(
+        'advance_ticket_status',
+        params: {
+          'p_ticket_id': ticket['id'],
+          'p_new_status': nextStatus,
+          'p_payment_method': paymentMethod,
+        },
+      );
+      if (mounted) Navigator.of(context).maybePop();
+    } catch (error) {
+      if (mounted) _showError(error);
+    }
+  }
+
+  void _showError(Object error) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(error.toString())));
+  }
+
+  Future<void> _openSettings(Map<String, dynamic> wash) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => WashSettingsSheet(
+        client: widget.client,
+        wash: wash,
+        onSaved: _refreshWash,
+      ),
+    );
+  }
+
+  Future<void> _addTicket(Map<String, dynamic> wash) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => AddVehicleSheet(
+        client: widget.client,
+        wash: wash,
+        onCreated: () => setState(() {}),
+      ),
+    );
+  }
+
+  Future<void> _showNotifications(
+    Map<String, dynamic> wash,
+    List<Map<String, dynamic>> tickets,
+  ) async {
+    final notifications = tickets
+        .where(
+          (ticket) =>
+              ticket['inquiry_unread'] == true ||
+              ticket['review_unread'] == true,
+        )
+        .toList();
+    if (notifications.isNotEmpty) {
+      try {
+        await widget.client
+            .from('wash_tickets')
+            .update({'inquiry_unread': false, 'review_unread': false})
+            .eq('wash_id', wash['id'])
+            .or('inquiry_unread.eq.true,review_unread.eq.true');
+      } catch (error) {
+        if (mounted) _showError(error);
+        return;
+      }
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Customer activity'),
+        content: SizedBox(
+          width: 480,
+          child: notifications.isEmpty
+              ? const Text('No unread inquiries or reviews.')
+              : ListView(
+                  shrinkWrap: true,
+                  children: notifications.map((ticket) {
+                    final hasInquiry = ticket['customer_inquiry'] != null;
+                    return ListTile(
+                      leading: Icon(
+                        hasInquiry ? Icons.chat_bubble_outline : Icons.star,
+                      ),
+                      title: Text(
+                        '${ticket['plate_number'] ?? '—'} · '
+                        '${ticket['customer_name'] ?? 'Customer'}',
+                      ),
+                      subtitle: Text(
+                        hasInquiry
+                            ? ticket['customer_inquiry'].toString()
+                            : '${ticket['rating'] ?? ''} ★  '
+                                  '${ticket['review_note'] ?? ''}',
+                      ),
+                    );
+                  }).toList(),
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WashSetupForm extends StatefulWidget {
+  const _WashSetupForm({
+    required this.client,
+    required this.ownerId,
+    required this.isStaff,
+    required this.onCreated,
+  });
+
+  final SupabaseClient client;
+  final String ownerId;
+  final bool isStaff;
+  final VoidCallback onCreated;
+
+  @override
+  State<_WashSetupForm> createState() => _WashSetupFormState();
+}
+
+class _WashSetupFormState extends State<_WashSetupForm> {
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _city = TextEditingController();
+  final _phone = TextEditingController();
+  final _address = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _city.dispose();
+    _phone.dispose();
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _create() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      await widget.client.from('washes').insert({
+        'owner_id': widget.ownerId,
+        'name': _name.text.trim(),
+        'city': _city.text.trim(),
+        'phone': _phone.text.trim(),
+        'address': _address.text.trim(),
+        'is_open': true,
+        'is_busy': false,
+      });
+      widget.onCreated();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.isStaff) {
+      return const Scaffold(
+        body: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'This staff account is not linked to a wash. Ask the owner to configure staff access.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Set up your car wash'),
+        actions: const [LanguageSwitcher()],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 540),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Icon(
+                    Icons.local_car_wash,
+                    size: 52,
+                    color: dashboardBlue,
+                  ),
+                  const SizedBox(height: 18),
+                  TextFormField(
+                    controller: _name,
+                    decoration: const InputDecoration(labelText: 'Wash name'),
+                    validator: _required,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _city,
+                    decoration: const InputDecoration(labelText: 'City'),
+                    validator: _required,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _phone,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(labelText: 'Phone'),
+                    validator: _required,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _address,
+                    decoration: const InputDecoration(labelText: 'Address'),
+                    validator: _required,
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: _saving ? null : _create,
+                    child: _saving
+                        ? const CircularProgressIndicator()
+                        : const Text('Create wash'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String? _required(String? value) =>
+    value == null || value.trim().isEmpty ? 'Required' : null;
+
+class _ActiveBoard extends StatelessWidget {
+  const _ActiveBoard({
+    required this.wash,
+    required this.tickets,
+    required this.client,
+    required this.onAdd,
+    required this.onChangeStatus,
+  });
+
+  final Map<String, dynamic> wash;
+  final List<Map<String, dynamic>> tickets;
+  final SupabaseClient client;
+  final VoidCallback onAdd;
+  final Future<void> Function(
+    Map<String, dynamic> ticket,
+    String status, {
+    String? paymentMethod,
+  })
+  onChangeStatus;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = tickets
+        .where(
+          (ticket) =>
+              const ['waiting', 'washing', 'ready'].contains(ticket['status']),
+        )
+        .toList();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth / 3;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _stageColumn(
+              context,
+              title: 'Waiting',
+              status: 'waiting',
+              color: const Color(0xFF448AFF),
+              width: width,
+              rows: active.where((row) => row['status'] == 'waiting').toList(),
+            ),
+            _stageColumn(
+              context,
+              title: 'Washing',
+              status: 'washing',
+              color: const Color(0xFF00A6B2),
+              width: width,
+              rows: active.where((row) => row['status'] == 'washing').toList(),
+            ),
+            _stageColumn(
+              context,
+              title: 'Ready',
+              status: 'ready',
+              color: const Color(0xFF26A269),
+              width: width,
+              rows: active.where((row) => row['status'] == 'ready').toList(),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _stageColumn(
+    BuildContext context, {
+    required String title,
+    required String status,
+    required Color color,
+    required double width,
+    required List<Map<String, dynamic>> rows,
+  }) {
+    return SizedBox(
+      width: width,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: color, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                Text('${rows.length}'),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
+              itemCount: rows.length,
+              itemBuilder: (context, index) {
+                final ticket = rows[index];
+                return _TicketCard(
+                  ticket: ticket,
+                  status: status,
+                  onTap: () => _showTicket(context, ticket),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showTicket(
+    BuildContext context,
+    Map<String, dynamic> ticket,
+  ) async {
+    final status = ticket['status']?.toString() ?? '';
+    final vehicle = await client
+        .from('vehicles')
+        .select('loyalty_points,total_debt')
+        .eq('wash_id', wash['id'])
+        .eq('plate_number', ticket['plate_number'] ?? '')
+        .maybeSingle();
+    if (!context.mounted) return;
+    final points = int.tryParse('${vehicle?['loyalty_points'] ?? 0}') ?? 0;
+    final target = int.tryParse('${wash['loyalty_target'] ?? 0}') ?? 0;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(22, 16, 22, 28),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.black26,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                '${ticket['plate_number'] ?? '—'} · ${ticket['car_info'] ?? ''}',
+                style: Theme.of(sheetContext).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 12),
+              _detail('Service', ticket['service_name']),
+              _detail('Price', money(ticket['price'])),
+              _detail('Customer', ticket['customer_name']),
+              _detail('Phone', ticket['customer_phone']),
+              _detail('Notes', ticket['notes']),
+              _detail('Inquiry', ticket['customer_inquiry']),
+              _detail('Stage time', elapsedLabel(_stageStartedAt(ticket))),
+              if (vehicle != null)
+                _detail(
+                  'Loyalty / debt',
+                  '$points points · '
+                      '${money(vehicle['total_debt'])}',
+                ),
+              const SizedBox(height: 18),
+              if (status == 'waiting')
+                FilledButton.icon(
+                  onPressed: () => onChangeStatus(ticket, 'washing'),
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Start Wash'),
+                ),
+              if (status == 'washing') ...[
+                FilledButton.icon(
+                  onPressed: () => onChangeStatus(ticket, 'ready'),
+                  icon: const Icon(Icons.check),
+                  label: const Text('Ready'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await onChangeStatus(ticket, 'ready');
+                    if (context.mounted) {
+                      await _sendReadyMessage(context, ticket);
+                    }
+                  },
+                  icon: const Icon(Icons.chat),
+                  label: const Text('Ready + WhatsApp'),
+                ),
+              ],
+              if (status == 'ready')
+                FilledButton.icon(
+                  onPressed: () => _deliver(
+                    sheetContext,
+                    ticket,
+                    points >= target && target > 0,
+                  ),
+                  icon: const Icon(Icons.car_rental),
+                  label: const Text('Deliver Car'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deliver(
+    BuildContext context,
+    Map<String, dynamic> ticket,
+    bool loyaltyAvailable,
+  ) async {
+    final method = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Choose payment'),
+        children: [
+          for (final method in const ['cash', 'card', 'debt'])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, method),
+              child: Text(method.toUpperCase()),
+            ),
+          if (loyaltyAvailable)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, 'free_loyalty'),
+              child: const Text('Free Loyalty Reward'),
+            ),
+        ],
+      ),
+    );
+    if (method != null && context.mounted) {
+      await onChangeStatus(ticket, 'delivered', paymentMethod: method);
+    }
+  }
+
+  Future<void> _sendReadyMessage(
+    BuildContext context,
+    Map<String, dynamic> ticket,
+  ) async {
+    final phone = ticket['customer_phone']?.toString() ?? '';
+    final token = ticket['track_token']?.toString() ?? '';
+    final link = token.isEmpty
+        ? ''
+        : Uri.base.replace(queryParameters: {'track': token}).toString();
+    final custom =
+        wash['custom_ready_msg']?.toString() ??
+        'Hello {name}, your car {plate} is ready. Track it: {link}';
+    final message = custom
+        .replaceAll('{plate}', ticket['plate_number']?.toString() ?? '')
+        .replaceAll('{name}', ticket['customer_name']?.toString() ?? '')
+        .replaceAll('{link}', link)
+        .replaceAll('{debt}', money(ticket['price']));
+    await launchWhatsApp(context, phone, message);
+  }
+
+  Object? _stageStartedAt(Map<String, dynamic> ticket) {
+    return switch (ticket['status']) {
+      'washing' => ticket['started_at'] ?? ticket['created_at'],
+      'ready' => ticket['ready_at'] ?? ticket['created_at'],
+      _ => ticket['created_at'],
+    };
+  }
+}
+
+Widget _detail(String label, Object? value) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: 4),
+  child: Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SizedBox(
+        width: 110,
+        child: Text(label, style: const TextStyle(color: Colors.black54)),
+      ),
+      Expanded(
+        child: Text(
+          value?.toString().trim().isNotEmpty == true ? value.toString() : '—',
+        ),
+      ),
+    ],
+  ),
+);
+
+class _TicketCard extends StatelessWidget {
+  const _TicketCard({
+    required this.ticket,
+    required this.status,
+    required this.onTap,
+  });
+
+  final Map<String, dynamic> ticket;
+  final String status;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget content = InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(9),
+        decoration: BoxDecoration(
+          color: status == 'ready' ? const Color(0xFFE5F7EB) : Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: status == 'ready'
+                ? const Color(0xFF9CDBB4)
+                : const Color(0xFFE7ECE9),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              ticket['plate_number']?.toString() ?? '—',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w900),
+            ),
+            Text(
+              ticket['car_info']?.toString().trim().isNotEmpty == true
+                  ? ticket['car_info'].toString()
+                  : '—',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+            Row(
+              children: [
+                if (status == 'waiting') const BouncingClockWidget(),
+                if (status == 'washing')
+                  const Icon(Icons.water_drop, size: 16, color: dashboardBlue),
+                if (status == 'ready')
+                  const Icon(Icons.check_circle, size: 16, color: Colors.green),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    '${status == 'waiting'
+                        ? 'Bekleme'
+                        : status == 'washing'
+                        ? 'Yıkama'
+                        : 'Hazır'}: '
+                    '${elapsedLabel(status == 'washing'
+                        ? ticket['started_at']
+                        : status == 'ready'
+                        ? ticket['ready_at']
+                        : ticket['created_at'])}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 10),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    if (status == 'washing') content = SoapBubblesOverlay(child: content);
+    return content;
+  }
+}
+
+class _OwnerError extends StatelessWidget {
+  const _OwnerError({required this.error, required this.onRetry});
+
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Beni Yıka')),
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, color: Colors.red, size: 44),
+            const SizedBox(height: 12),
+            Text(error.toString(), textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _AppointmentsTab extends StatelessWidget {
+  const _AppointmentsTab({
+    required this.wash,
+    required this.tickets,
+    required this.onChangeStatus,
+  });
+
+  final Map<String, dynamic> wash;
+  final List<Map<String, dynamic>> tickets;
+  final Future<void> Function(
+    Map<String, dynamic> ticket,
+    String status, {
+    String? paymentMethod,
+  })
+  onChangeStatus;
+
+  @override
+  Widget build(BuildContext context) {
+    final appointments =
+        tickets
+            .where(
+              (ticket) =>
+                  ticket['status'] == 'booked' &&
+                  ticket['is_appointment'] == true,
+            )
+            .toList()
+          ..sort((a, b) {
+            final aTime = dateTime(a['scheduled_time']) ?? DateTime(2100);
+            final bTime = dateTime(b['scheduled_time']) ?? DateTime(2100);
+            return aTime.compareTo(bTime);
+          });
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (appointments.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: 72),
+            child: Center(child: Text('No booked appointments.')),
+          ),
+        for (final ticket in appointments)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.event_available, color: dashboardBlue),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '${ticket['plate_number'] ?? '—'} · '
+                          '${ticket['customer_name'] ?? 'Customer'}',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '${shortDate(ticket['scheduled_time'])} · '
+                    '${ticket['service_name'] ?? 'Wash service'}',
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () => onChangeStatus(ticket, 'waiting'),
+                        icon: const Icon(Icons.directions_car),
+                        label: const Text('Arrived / حضر'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => onChangeStatus(ticket, 'cancelled'),
+                        icon: const Icon(Icons.cancel_outlined),
+                        label: const Text('Cancel / إلغاء الحجز'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class AddVehicleSheet extends StatefulWidget {
+  const AddVehicleSheet({
+    super.key,
+    required this.client,
+    required this.wash,
+    required this.onCreated,
+  });
+
+  final SupabaseClient client;
+  final Map<String, dynamic> wash;
+  final VoidCallback onCreated;
+
+  @override
+  State<AddVehicleSheet> createState() => _AddVehicleSheetState();
+}
+
+class _AddVehicleSheetState extends State<AddVehicleSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _plate = TextEditingController();
+  final _brandModel = TextEditingController();
+  final _serviceName = TextEditingController();
+  final _price = TextEditingController();
+  final _customerName = TextEditingController();
+  final _customerPhone = TextEditingController();
+  final _notes = TextEditingController();
+  final _plateFocus = FocusNode();
+  List<Map<String, dynamic>> _services = [];
+  List<String> _carOptions = [];
+  String? _carSize;
+  bool _loading = true;
+  bool _saving = false;
+  bool _duplicate = false;
+  Map<String, dynamic>? _returningVehicle;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadChoices();
+  }
+
+  @override
+  void dispose() {
+    _plate.dispose();
+    _brandModel.dispose();
+    _serviceName.dispose();
+    _price.dispose();
+    _customerName.dispose();
+    _customerPhone.dispose();
+    _notes.dispose();
+    _plateFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadChoices() async {
+    try {
+      final results = await Future.wait([
+        widget.client
+            .from('wash_services')
+            .select()
+            .eq('wash_id', widget.wash['id']),
+        widget.client
+            .from('vehicles')
+            .select('car_brand')
+            .eq('wash_id', widget.wash['id']),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _services = (results[0] as List).cast<Map<String, dynamic>>();
+        _carOptions = (results[1] as List)
+            .map((row) => row['car_brand']?.toString().trim() ?? '')
+            .where((value) => value.isNotEmpty)
+            .toSet()
+            .toList();
+        _loading = false;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => _loading = false);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  Future<void> _lookupPlate(String value) async {
+    final plate = value.trim().toUpperCase();
+    if (plate.isEmpty) return;
+    _plate.value = _plate.value.copyWith(
+      text: plate,
+      selection: TextSelection.collapsed(offset: plate.length),
+    );
+    try {
+      final active = await widget.client
+          .from('wash_tickets')
+          .select('id')
+          .eq('wash_id', widget.wash['id'])
+          .eq('plate_number', plate)
+          .inFilter('status', ['waiting', 'washing', 'ready'])
+          .limit(1);
+      final vehicle = await widget.client
+          .from('vehicles')
+          .select()
+          .eq('wash_id', widget.wash['id'])
+          .eq('plate_number', plate)
+          .maybeSingle();
+      if (!mounted) return;
+      setState(() {
+        _duplicate = active.isNotEmpty;
+        _returningVehicle = vehicle;
+        if (vehicle != null) {
+          _brandModel.text = vehicle['car_brand']?.toString() ?? '';
+          _customerName.text = vehicle['customer_name']?.toString() ?? '';
+          _customerPhone.text = vehicle['customer_phone']?.toString() ?? '';
+        }
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  void _selectService(String? name) {
+    if (name == null) return;
+    _serviceName.text = name;
+    final service = _services.where((row) => row['name'] == name).firstOrNull;
+    if (service != null) {
+      final bySize = switch (_carSize) {
+        'sedan' => service['price_sedan'],
+        'suv' => service['price_suv'],
+        'pickup' => service['price_pickup'],
+        _ => null,
+      };
+      _price.text = (bySize ?? service['price'] ?? '').toString();
+    }
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate() || _duplicate) return;
+    setState(() => _saving = true);
+    try {
+      final plate = _plate.text.trim().toUpperCase();
+      final exists = await widget.client
+          .from('wash_tickets')
+          .select('id')
+          .eq('wash_id', widget.wash['id'])
+          .eq('plate_number', plate)
+          .inFilter('status', ['waiting', 'washing', 'ready'])
+          .limit(1);
+      if (exists.isNotEmpty) {
+        setState(() => _duplicate = true);
+        throw StateError('This plate already has an active wash ticket.');
+      }
+      await widget.client.from('wash_tickets').insert({
+        'wash_id': widget.wash['id'],
+        'customer_id': null,
+        'customer_name': _customerName.text.trim().isEmpty
+            ? null
+            : _customerName.text.trim(),
+        'customer_phone': _customerPhone.text.trim().isEmpty
+            ? null
+            : _customerPhone.text.trim(),
+        'plate_number': plate,
+        'car_info': _brandModel.text.trim().isEmpty
+            ? null
+            : _brandModel.text.trim(),
+        'car_size': _carSize,
+        'service_name': _serviceName.text.trim().isEmpty
+            ? null
+            : _serviceName.text.trim(),
+        'price': asDouble(_price.text),
+        'notes': _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+        'status': 'waiting',
+        'is_appointment': false,
+      });
+      if (!mounted) return;
+      widget.onCreated();
+      Navigator.pop(context);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 18, 20, 20 + bottom),
+      child: _loading
+          ? const SizedBox(
+              height: 250,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          : SingleChildScrollView(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Add vehicle',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _plate,
+                      focusNode: _plateFocus,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: InputDecoration(
+                        labelText: 'Plate number *',
+                        errorText: _duplicate
+                            ? 'This plate is already active.'
+                            : null,
+                      ),
+                      onChanged: (value) {
+                        final upper = value.toUpperCase();
+                        if (upper != value) {
+                          _plate.value = _plate.value.copyWith(
+                            text: upper,
+                            selection: TextSelection.collapsed(
+                              offset: upper.length,
+                            ),
+                          );
+                        }
+                        setState(() => _duplicate = false);
+                      },
+                      onEditingComplete: () => _lookupPlate(_plate.text),
+                      onFieldSubmitted: _lookupPlate,
+                      validator: _required,
+                    ),
+                    if (_returningVehicle != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          'Returning customer · '
+                          '${_returningVehicle!['loyalty_points'] ?? 0} loyalty points · '
+                          '${money(_returningVehicle!['total_debt'])} debt',
+                          style: const TextStyle(color: dashboardBlue),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    Autocomplete<String>(
+                      optionsViewOpenDirection: OptionsViewOpenDirection.up,
+                      optionsBuilder: (value) {
+                        if (value.text.isEmpty) {
+                          return const Iterable<String>.empty();
+                        }
+                        return _carOptions.where(
+                          (option) => option.toLowerCase().contains(
+                            value.text.toLowerCase(),
+                          ),
+                        );
+                      },
+                      onSelected: (value) => _brandModel.text = value,
+                      fieldViewBuilder:
+                          (context, controller, focusNode, onSubmitted) =>
+                              TextFormField(
+                                controller: controller,
+                                focusNode: focusNode,
+                                decoration: const InputDecoration(
+                                  labelText: 'Car brand / model',
+                                ),
+                                onChanged: (value) => _brandModel.text = value,
+                              ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: _carSize,
+                      decoration: const InputDecoration(
+                        labelText: 'Car size *',
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'sedan', child: Text('Sedan')),
+                        DropdownMenuItem(value: 'suv', child: Text('SUV')),
+                        DropdownMenuItem(
+                          value: 'pickup',
+                          child: Text('Pickup'),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        setState(() => _carSize = value);
+                        _selectService(
+                          _serviceName.text.isEmpty ? null : _serviceName.text,
+                        );
+                      },
+                      validator: (value) => value == null ? 'Required' : null,
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue:
+                                _services.any(
+                                  (service) =>
+                                      service['name'] == _serviceName.text,
+                                )
+                                ? _serviceName.text
+                                : null,
+                            decoration: const InputDecoration(
+                              labelText: 'Service package',
+                            ),
+                            items: _services
+                                .map(
+                                  (service) => DropdownMenuItem<String>(
+                                    value: service['name'].toString(),
+                                    child: Text(
+                                      service['name'].toString(),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: _selectService,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextFormField(
+                            controller: _price,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'Price',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _customerName,
+                      decoration: const InputDecoration(
+                        labelText: 'Customer name (optional)',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _customerPhone,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Customer phone (optional)',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _notes,
+                      minLines: 2,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                        labelText: 'Notes (optional)',
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    FilledButton(
+                      onPressed: _saving || _duplicate ? null : _save,
+                      child: _saving
+                          ? const CircularProgressIndicator()
+                          : const Text('Add to waiting'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+class WashSettingsSheet extends StatefulWidget {
+  const WashSettingsSheet({
+    super.key,
+    required this.client,
+    required this.wash,
+    required this.onSaved,
+  });
+
+  final SupabaseClient client;
+  final Map<String, dynamic> wash;
+  final VoidCallback onSaved;
+
+  @override
+  State<WashSettingsSheet> createState() => _WashSettingsSheetState();
+}
+
+class _WashSettingsSheetState extends State<WashSettingsSheet> {
+  late final _name = TextEditingController(
+    text: widget.wash['name']?.toString(),
+  );
+  late final _phone = TextEditingController(
+    text: widget.wash['phone']?.toString(),
+  );
+  late final _city = TextEditingController(
+    text: widget.wash['city']?.toString(),
+  );
+  late final _address = TextEditingController(
+    text: widget.wash['address']?.toString(),
+  );
+  late final _ownerPin = TextEditingController(
+    text: widget.wash['owner_pin']?.toString(),
+  );
+  late final _staffPin = TextEditingController(
+    text: widget.wash['staff_pin']?.toString(),
+  );
+  late final _staffPerms = TextEditingController(
+    text: widget.wash['staff_perms']?.toString(),
+  );
+  late final _readyMsg = TextEditingController(
+    text: widget.wash['custom_ready_msg']?.toString(),
+  );
+  late final _debtMsg = TextEditingController(
+    text: widget.wash['custom_debt_msg']?.toString(),
+  );
+  late final _loyaltyTarget = TextEditingController(
+    text: widget.wash['loyalty_target']?.toString(),
+  );
+  late final _loyaltyOffer = TextEditingController(
+    text: widget.wash['loyalty_offer']?.toString(),
+  );
+  bool _saving = false;
+  bool _open = true;
+  bool _busy = false;
+  String? _logoUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _open = widget.wash['is_open'] == true;
+    _busy = widget.wash['is_busy'] == true;
+    _logoUrl = widget.wash['logo_url']?.toString();
+  }
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _name,
+      _phone,
+      _city,
+      _address,
+      _ownerPin,
+      _staffPin,
+      _staffPerms,
+      _readyMsg,
+      _debtMsg,
+      _loyaltyTarget,
+      _loyaltyOffer,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      await widget.client
+          .from('washes')
+          .update({
+            'name': _name.text.trim(),
+            'phone': _phone.text.trim(),
+            'city': _city.text.trim(),
+            'address': _address.text.trim(),
+            'is_open': _open,
+            'is_busy': _busy,
+            'owner_pin': _ownerPin.text.trim().isEmpty
+                ? null
+                : _ownerPin.text.trim(),
+            'staff_pin': _staffPin.text.trim().isEmpty
+                ? null
+                : _staffPin.text.trim(),
+            'staff_perms': _staffPerms.text.trim().isEmpty
+                ? null
+                : _staffPerms.text.trim(),
+            'custom_ready_msg': _readyMsg.text,
+            'custom_debt_msg': _debtMsg.text,
+            'loyalty_target': int.tryParse(_loyaltyTarget.text),
+            'loyalty_offer': _loyaltyOffer.text.trim(),
+            if (_logoUrl != null) 'logo_url': _logoUrl,
+          })
+          .eq('id', widget.wash['id']);
+      widget.onSaved();
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Settings saved.')));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _uploadLogo() async {
+    try {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 2400,
+        maxHeight: 2400,
+        imageQuality: 92,
+      );
+      if (file == null) return;
+      final Uint8List bytes = await file.readAsBytes();
+      final extension = file.name.contains('.')
+          ? file.name.split('.').last.toLowerCase()
+          : 'jpg';
+      final path =
+          '${widget.wash['id']}/${DateTime.now().millisecondsSinceEpoch}.$extension';
+      await widget.client.storage
+          .from('wash-logos')
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(
+              upsert: true,
+              contentType: 'image/$extension',
+            ),
+          );
+      setState(() {
+        _logoUrl = widget.client.storage.from('wash-logos').getPublicUrl(path);
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        12,
+        20,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * .88,
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Wash settings',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                IconButton(
+                  onPressed: _uploadLogo,
+                  tooltip: 'Upload high-resolution logo',
+                  icon: const Icon(Icons.add_a_photo_outlined),
+                ),
+              ],
+            ),
+            WashLogo(url: _logoUrl, size: 72),
+            const SizedBox(height: 12),
+            Expanded(
+              child: ListView(
+                children: [
+                  _settingField(_name, 'Wash name'),
+                  _settingField(
+                    _phone,
+                    'Wash phone',
+                    keyboard: TextInputType.phone,
+                  ),
+                  _settingField(_city, 'City'),
+                  _settingField(_address, 'Address'),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Open'),
+                    value: _open,
+                    onChanged: (value) => setState(() => _open = value),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Busy'),
+                    value: _busy,
+                    onChanged: (value) => setState(() => _busy = value),
+                  ),
+                  _settingField(_ownerPin, 'Owner PIN'),
+                  _settingField(_staffPin, 'Staff PIN'),
+                  _settingField(
+                    _staffPerms,
+                    'Staff permissions',
+                    hint: 'Comma-separated permissions',
+                  ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 1,
+                        child: _settingField(
+                          _loyaltyTarget,
+                          'Required washes',
+                          keyboard: TextInputType.number,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: _settingField(
+                          _loyaltyOffer,
+                          'Reward description',
+                        ),
+                      ),
+                    ],
+                  ),
+                  _settingField(
+                    _readyMsg,
+                    'Ready WhatsApp template',
+                    hint: 'Use {plate}, {name}, {link}, {debt}',
+                    maxLines: 3,
+                  ),
+                  _settingField(
+                    _debtMsg,
+                    'Debt WhatsApp template',
+                    hint: 'Use {plate}, {name}, {link}, {debt}',
+                    maxLines: 3,
+                  ),
+                  ServicePackageEditor(
+                    client: widget.client,
+                    washId: widget.wash['id'],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: _saving ? null : _save,
+              child: _saving
+                  ? const CircularProgressIndicator()
+                  : const Text('Save settings'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Widget _settingField(
+  TextEditingController controller,
+  String label, {
+  String? hint,
+  int maxLines = 1,
+  TextInputType? keyboard,
+}) => Padding(
+  padding: const EdgeInsets.only(bottom: 10),
+  child: TextField(
+    controller: controller,
+    maxLines: maxLines,
+    keyboardType: keyboard,
+    decoration: InputDecoration(labelText: label, hintText: hint),
+  ),
+);
+
+class ServicePackageEditor extends StatefulWidget {
+  const ServicePackageEditor({
+    super.key,
+    required this.client,
+    required this.washId,
+  });
+
+  final SupabaseClient client;
+  final Object washId;
+
+  @override
+  State<ServicePackageEditor> createState() => _ServicePackageEditorState();
+}
+
+class _ServicePackageEditorState extends State<ServicePackageEditor> {
+  late Future<List<Map<String, dynamic>>> _services = _load();
+
+  Future<List<Map<String, dynamic>>> _load() async {
+    final rows = await widget.client
+        .from('wash_services')
+        .select()
+        .eq('wash_id', widget.washId);
+    return rows;
+  }
+
+  Future<void> _edit([Map<String, dynamic>? service]) async {
+    final name = TextEditingController(text: service?['name']?.toString());
+    final base = TextEditingController(text: service?['price']?.toString());
+    final sedan = TextEditingController(
+      text: service?['price_sedan']?.toString(),
+    );
+    final suv = TextEditingController(text: service?['price_suv']?.toString());
+    final pickup = TextEditingController(
+      text: service?['price_pickup']?.toString(),
+    );
+    final fee = TextEditingController(
+      text: service?['pickup_delivery_fee']?.toString(),
+    );
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(service == null ? 'Add wash service' : 'Edit wash service'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'Service name'),
+              ),
+              for (final entry in [
+                ('Base price', base),
+                ('Sedan', sedan),
+                ('SUV', suv),
+                ('Pickup', pickup),
+                ('Pickup/delivery fee', fee),
+              ])
+                TextField(
+                  controller: entry.$2,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(labelText: entry.$1),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (save == true && name.text.trim().isNotEmpty) {
+      try {
+        final data = {
+          'wash_id': widget.washId,
+          'name': name.text.trim(),
+          'price': asDouble(base.text),
+          'price_sedan': asDouble(sedan.text),
+          'price_suv': asDouble(suv.text),
+          'price_pickup': asDouble(pickup.text),
+          'pickup_delivery_fee': asDouble(fee.text),
+        };
+        if (service == null) {
+          await widget.client.from('wash_services').insert(data);
+        } else {
+          await widget.client
+              .from('wash_services')
+              .update(data)
+              .eq('id', service['id']);
+        }
+        if (mounted) setState(() => _services = _load());
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error.toString())));
+        }
+      }
+    }
+    for (final controller in [name, base, sedan, suv, pickup, fee]) {
+      controller.dispose();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    tilePadding: EdgeInsets.zero,
+    title: const Text('Services & package prices'),
+    trailing: IconButton(
+      tooltip: 'Add service',
+      onPressed: () => _edit(),
+      icon: const Icon(Icons.add),
+    ),
+    children: [
+      FutureBuilder<List<Map<String, dynamic>>>(
+        future: _services,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return ListTile(
+              title: Text(snapshot.error.toString()),
+              trailing: IconButton(
+                onPressed: () => setState(() => _services = _load()),
+                icon: const Icon(Icons.refresh),
+              ),
+            );
+          }
+          if (!snapshot.hasData) {
+            return const Padding(
+              padding: EdgeInsets.all(10),
+              child: CircularProgressIndicator(),
+            );
+          }
+          return Column(
+            children: [
+              for (final service in snapshot.data!)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(service['name']?.toString() ?? 'Service'),
+                  subtitle: Text(
+                    'Sedan ${money(service['price_sedan'])} · '
+                    'SUV ${money(service['price_suv'])} · '
+                    'Pickup ${money(service['price_pickup'])}',
+                  ),
+                  trailing: IconButton(
+                    onPressed: () => _edit(service),
+                    icon: const Icon(Icons.edit_outlined),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    ],
+  );
+}
+
+class _CashReportsTab extends StatefulWidget {
+  const _CashReportsTab({required this.client, required this.wash});
+
+  final SupabaseClient client;
+  final Map<String, dynamic> wash;
+
+  @override
+  State<_CashReportsTab> createState() => _CashReportsTabState();
+}
+
+class _CashReportsTabState extends State<_CashReportsTab> {
+  int _tab = 0;
+  late Future<List<Map<String, dynamic>>> _tickets = _loadTickets();
+  late Future<List<Map<String, dynamic>>> _expenses = _loadExpenses();
+
+  Future<List<Map<String, dynamic>>> _loadTickets() async {
+    final rows = await widget.client
+        .from('wash_tickets')
+        .select()
+        .eq('wash_id', widget.wash['id'])
+        .eq('status', 'delivered')
+        .order('completed_at', ascending: false)
+        .limit(500);
+    return rows;
+  }
+
+  Future<List<Map<String, dynamic>>> _loadExpenses() async {
+    final rows = await widget.client
+        .from('expenses')
+        .select()
+        .eq('wash_id', widget.wash['id'])
+        .order('created_at', ascending: false)
+        .limit(200);
+    return rows;
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _tickets = _loadTickets();
+      _expenses = _loadExpenses();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Material(
+          color: Theme.of(context).colorScheme.surface,
+          child: Row(
+            children: [
+              _cashTab('Washed Cars', 0),
+              _cashTab('Expenses', 1),
+              _cashTab('Unpaid Debts', 2),
+            ],
+          ),
+        ),
+        Expanded(
+          child: IndexedStack(
+            index: _tab,
+            children: [_washedCars(), _expensesView(), _debtsView()],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _cashTab(String title, int index) => Expanded(
+    child: InkWell(
+      onTap: () => setState(() => _tab = index),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 4),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: _tab == index ? dashboardBlue : Colors.transparent,
+              width: 2,
+            ),
+          ),
+        ),
+        child: Text(
+          title,
+          maxLines: 1,
+          textAlign: TextAlign.center,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: _tab == index ? dashboardBlue : Colors.black54,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _washedCars() => FutureBuilder<List<Map<String, dynamic>>>(
+    future: _tickets,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return _dataError(snapshot.error!, _refresh);
+      if (!snapshot.hasData) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      final rows = snapshot.data!;
+      final now = DateTime.now();
+      final today = rows.where((row) {
+        final date = dateTime(row['completed_at'] ?? row['created_at']);
+        return date != null &&
+            date.year == now.year &&
+            date.month == now.month &&
+            date.day == now.day;
+      }).toList();
+      final month = rows.where((row) {
+        final date = dateTime(row['completed_at'] ?? row['created_at']);
+        return date != null && date.year == now.year && date.month == now.month;
+      }).toList();
+      double sum(List<Map<String, dynamic>> items) =>
+          items.fold(0, (total, row) => total + asDouble(row['price']));
+      final todayByPayment = <String, double>{};
+      for (final row in today) {
+        final method = row['payment_method']?.toString() ?? 'unknown';
+        todayByPayment.update(
+          method,
+          (value) => value + asDouble(row['price']),
+          ifAbsent: () => asDouble(row['price']),
+        );
+      }
+      return RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                _statCard('Today', money(sum(today)), '${today.length} cars'),
+                _statCard(
+                  'This month',
+                  money(sum(month)),
+                  '${month.length} cars',
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            for (final entry in todayByPayment.entries)
+              ListTile(
+                dense: true,
+                title: Text(entry.key.toUpperCase()),
+                trailing: Text(money(entry.value)),
+              ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => _closeDay(today, sum(today)),
+              icon: const Icon(Icons.lock_clock),
+              label: const Text('Daily Closing'),
+            ),
+            const SizedBox(height: 14),
+            for (final ticket in rows)
+              ListTile(
+                leading: const Icon(Icons.local_car_wash_outlined),
+                title: Text(
+                  '${ticket['plate_number'] ?? '—'} · '
+                  '${ticket['service_name'] ?? 'Wash'}',
+                ),
+                subtitle: Text(
+                  '${shortDate(ticket['completed_at'] ?? ticket['created_at'])} · '
+                  '${ticket['payment_method'] ?? '—'}',
+                ),
+                trailing: Text(money(ticket['price'])),
+              ),
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget _expensesView() => FutureBuilder<List<Map<String, dynamic>>>(
+    future: _expenses,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return _dataError(snapshot.error!, _refresh);
+      if (!snapshot.hasData) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      final expenses = snapshot.data!;
+      return Column(
+        children: [
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: FilledButton.icon(
+                onPressed: _addExpense,
+                icon: const Icon(Icons.add),
+                label: const Text('Add expense'),
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              children: [
+                for (final expense in expenses)
+                  ListTile(
+                    leading: const Icon(Icons.receipt_long_outlined),
+                    title: Text(expense['title']?.toString() ?? 'Expense'),
+                    subtitle: Text(shortDate(expense['created_at'])),
+                    trailing: Text(money(expense['amount'])),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
+  Widget _debtsView() => FutureBuilder<List<Map<String, dynamic>>>(
+    future: _tickets,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return _dataError(snapshot.error!, _refresh);
+      if (!snapshot.hasData) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      final debts = snapshot.data!
+          .where((row) => row['payment_method'] == 'debt')
+          .toList();
+      return ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          if (debts.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 64),
+              child: Center(child: Text('No unpaid debts.')),
+            ),
+          for (final ticket in debts)
+            Card(
+              child: ListTile(
+                title: Text(
+                  '${ticket['plate_number'] ?? '—'} · '
+                  '${ticket['customer_name'] ?? 'Customer'}',
+                ),
+                subtitle: Text(
+                  'Visit: ${shortDate(ticket['completed_at'] ?? ticket['created_at'])}'
+                  '\n${ticket['service_name'] ?? 'Wash'}',
+                ),
+                isThreeLine: true,
+                trailing: PopupMenuButton<String>(
+                  tooltip: 'Debt actions',
+                  onSelected: (action) {
+                    if (action == 'settle') _settleDebt(ticket);
+                    if (action == 'whatsapp') _sendDebtReminder(ticket);
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'settle', child: Text('Settle debt')),
+                    PopupMenuItem(
+                      value: 'whatsapp',
+                      child: Text('WhatsApp reminder'),
+                    ),
+                  ],
+                ),
+                leading: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(money(ticket['price'])),
+                    const Icon(Icons.account_balance_wallet_outlined, size: 16),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _statCard(String title, String value, String detail) => SizedBox(
+    width: 210,
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: const TextStyle(color: Colors.black54)),
+            const SizedBox(height: 8),
+            Text(
+              value,
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+            ),
+            Text(detail),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _dataError(Object error, VoidCallback retry) => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(error.toString(), textAlign: TextAlign.center),
+        TextButton(onPressed: retry, child: const Text('Retry')),
+      ],
+    ),
+  );
+
+  Future<void> _addExpense() async {
+    final title = TextEditingController();
+    final amount = TextEditingController();
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Add expense'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: title,
+              decoration: const InputDecoration(labelText: 'Title'),
+            ),
+            TextField(
+              controller: amount,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(labelText: 'Amount'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (result == true && title.text.trim().isNotEmpty) {
+      try {
+        await widget.client.from('expenses').insert({
+          'wash_id': widget.wash['id'],
+          'title': title.text.trim(),
+          'amount': asDouble(amount.text),
+        });
+        await _refresh();
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error.toString())));
+        }
+      }
+    }
+    title.dispose();
+    amount.dispose();
+  }
+
+  Future<void> _closeDay(
+    List<Map<String, dynamic>> tickets,
+    double revenue,
+  ) async {
+    final cash = tickets
+        .where((row) => row['payment_method'] == 'cash')
+        .fold(0.0, (sum, row) => sum + asDouble(row['price']));
+    final card = tickets
+        .where((row) => row['payment_method'] == 'card')
+        .fold(0.0, (sum, row) => sum + asDouble(row['price']));
+    final debt = tickets
+        .where((row) => row['payment_method'] == 'debt')
+        .fold(0.0, (sum, row) => sum + asDouble(row['price']));
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Daily closing'),
+        content: Text(
+          'Cars: ${tickets.length}\n'
+          'Revenue: ${money(revenue)}\n'
+          'Cash: ${money(cash)} · Card: ${money(card)} · Debt: ${money(debt)}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Close day'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await widget.client.from('daily_closings').insert({
+        'wash_id': widget.wash['id'],
+        'closed_at': DateTime.now().toUtc().toIso8601String(),
+        'total_revenue': revenue,
+        'total_cars': tickets.length,
+        'cash_total': cash,
+        'card_total': card,
+        'debt_total': debt,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Daily closing saved.')));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Daily closing was not saved: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _settleDebt(Map<String, dynamic> ticket) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Settle debt'),
+        content: Text(
+          'Mark ${money(ticket['price'])} for ${ticket['plate_number']} as paid in cash?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Settle'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      final vehicle = await widget.client
+          .from('vehicles')
+          .select('total_debt')
+          .eq('wash_id', widget.wash['id'])
+          .eq('plate_number', ticket['plate_number'] ?? '')
+          .maybeSingle();
+      await widget.client
+          .from('wash_tickets')
+          .update({'payment_method': 'cash', 'payment_status': 'paid'})
+          .eq('id', ticket['id']);
+      if (vehicle != null) {
+        final left =
+            (asDouble(vehicle['total_debt']) - asDouble(ticket['price'])).clamp(
+              0,
+              double.infinity,
+            );
+        await widget.client
+            .from('vehicles')
+            .update({'total_debt': left})
+            .eq('wash_id', widget.wash['id'])
+            .eq('plate_number', ticket['plate_number'] ?? '');
+      }
+      await _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  Future<void> _sendDebtReminder(Map<String, dynamic> ticket) async {
+    final phone = ticket['customer_phone']?.toString() ?? '';
+    final token = ticket['track_token']?.toString() ?? '';
+    final link = token.isEmpty
+        ? ''
+        : Uri.base.replace(queryParameters: {'track': token}).toString();
+    final template =
+        widget.wash['custom_debt_msg']?.toString() ??
+        'Hello {name}, payment of {debt} for {plate} is pending. {link}';
+    final message = template
+        .replaceAll('{plate}', ticket['plate_number']?.toString() ?? '')
+        .replaceAll('{name}', ticket['customer_name']?.toString() ?? '')
+        .replaceAll('{link}', link)
+        .replaceAll('{debt}', money(ticket['price']));
+    await launchWhatsApp(context, phone, message);
+  }
+}
+
+class _PulseBadge extends StatefulWidget {
+  const _PulseBadge({required this.count, required this.child});
+
+  final int count;
+  final Widget child;
+
+  @override
+  State<_PulseBadge> createState() => _PulseBadgeState();
+}
+
+class _PulseBadgeState extends State<_PulseBadge>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 850),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.count == 0) return widget.child;
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, child) =>
+          Transform.scale(scale: 1 + _pulse.value * .12, child: child),
+      child: Badge(
+        backgroundColor: Colors.red,
+        label: Text(widget.count.toString()),
+        child: widget.child,
+      ),
+    );
+  }
+}

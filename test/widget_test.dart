@@ -1,0 +1,44 @@
+import 'dart:ui' show Size;
+
+import 'package:beniyika/main.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+void main() {
+  testWidgets('shows the detected-language sign-in form', (
+    WidgetTester tester,
+  ) async {
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-key',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
+    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Beni Yıka'), findsOneWidget);
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Email address'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.byTooltip('Language'), findsOneWidget);
+    expect(find.text('How it works'), findsOneWidget);
+  });
+
+  testWidgets('renders the wide sign-in layout without overflow', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-key',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
+
+    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpAndSettle();
+    expect(find.text('Beni Yıka'), findsOneWidget);
+  });
+}

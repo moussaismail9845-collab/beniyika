@@ -1,0 +1,21 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Run Beni Yıka on web port 8080",
+			"type": "shell",
+			"command": "/home/codespace/flutter/bin/flutter",
+			"args": [
+				"run",
+				"-d",
+				"web-server",
+				"--web-hostname",
+				"0.0.0.0",
+				"--web-port",
+				"8080"
+			],
+			"isBackground": true,
+			"problemMatcher": []
+		}
+	]
+}

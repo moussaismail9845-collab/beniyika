@@ -1,0 +1,1 @@
+git clone https://github.com/flutter/flutter.git -b stable --depth 1 ~/flutter && export PATH="$PATH:~/flutter/bin" && echo 'export PATH="$PATH:~/flutter/bin"' >> ~/.bashrc && flutter create . --project-name beniyika --platforms web,android && flutter pub add supabase_fl

@@ -1,0 +1,352 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'app_language.dart';
+import 'app_localizations.dart';
+import 'dashboard_common.dart';
+
+class AdminDashboard extends StatefulWidget {
+  const AdminDashboard({super.key, required this.client, required this.user});
+
+  final SupabaseClient client;
+  final User user;
+
+  @override
+  State<AdminDashboard> createState() => _AdminDashboardState();
+}
+
+class _AdminDashboardState extends State<AdminDashboard> {
+  late Future<_AdminData> _data = _loadData();
+  bool _showComplaints = false;
+
+  Future<_AdminData> _loadData() async {
+    final results = await Future.wait([
+      widget.client.from('washes').select(),
+      widget.client.from('wash_complaints').select(),
+    ]);
+    return _AdminData(
+      washes: (results[0] as List).cast<Map<String, dynamic>>(),
+      complaints: (results[1] as List).cast<Map<String, dynamic>>(),
+    );
+  }
+
+  Future<void> _refresh() async {
+    setState(() => _data = _loadData());
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Admin dashboard'),
+      actions: [
+        IconButton(
+          tooltip: 'Refresh',
+          onPressed: _refresh,
+          icon: const Icon(Icons.refresh),
+        ),
+        const LanguageSwitcher(),
+        IconButton(
+          tooltip: context.l10n.text('sign_out'),
+          onPressed: widget.client.auth.signOut,
+          icon: const Icon(Icons.logout),
+        ),
+      ],
+    ),
+    body: FutureBuilder<_AdminData>(
+      future: _data,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _AdminError(error: snapshot.error!, onRetry: _refresh);
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final data = snapshot.data!;
+        return RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  _stat('Total washes', data.washes.length),
+                  _stat(
+                    'Active',
+                    data.washes
+                        .where((row) => row['subscription_status'] == 'active')
+                        .length,
+                  ),
+                  _stat(
+                    'Trial',
+                    data.washes
+                        .where((row) => row['subscription_status'] == 'trial')
+                        .length,
+                  ),
+                  _stat(
+                    'Expired',
+                    data.washes
+                        .where((row) => row['subscription_status'] == 'expired')
+                        .length,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Washes')),
+                  ButtonSegment(
+                    value: true,
+                    label: Text('Complaints'),
+                    icon: Icon(Icons.report_outlined),
+                  ),
+                ],
+                selected: {_showComplaints},
+                onSelectionChanged: (value) =>
+                    setState(() => _showComplaints = value.first),
+              ),
+              const SizedBox(height: 12),
+              if (_showComplaints)
+                _complaintList(data.complaints)
+              else
+                _washList(data.washes),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+
+  Widget _stat(String label, int count) => SizedBox(
+    width: 170,
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: const TextStyle(color: Colors.black54)),
+            const SizedBox(height: 8),
+            Text(
+              '$count',
+              style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _washList(List<Map<String, dynamic>> washes) {
+    if (washes.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(40),
+          child: Text('No washes found.'),
+        ),
+      );
+    }
+    return Column(
+      children: [
+        for (final wash in washes)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  WashLogo(url: wash['logo_url']?.toString(), size: 52),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          wash['name']?.toString() ?? 'Wash',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          '${wash['city'] ?? ''} · ${wash['phone'] ?? ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          'Subscription: ${wash['subscription_status'] ?? 'unknown'}',
+                        ),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    children: [
+                      Tooltip(
+                        message: 'Activation',
+                        child: Switch(
+                          value: wash['is_open'] == true,
+                          onChanged: (value) =>
+                              _setWash(wash, {'is_open': value}),
+                        ),
+                      ),
+                      DropdownButton<String>(
+                        value:
+                            const [
+                              'active',
+                              'trial',
+                              'expired',
+                            ].contains(wash['subscription_status'])
+                            ? wash['subscription_status'] as String
+                            : null,
+                        hint: const Text('Subscription'),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'active',
+                            child: Text('Active'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'trial',
+                            child: Text('Trial'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'expired',
+                            child: Text('Expired'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            _setWash(wash, {'subscription_status': value});
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _complaintList(List<Map<String, dynamic>> complaints) {
+    if (complaints.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(40),
+          child: Text('No complaints found.'),
+        ),
+      );
+    }
+    return Column(
+      children: [
+        for (final complaint in complaints)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.report_gmailerrorred_outlined),
+              title: Text(
+                complaint['subject']?.toString() ??
+                    complaint['title']?.toString() ??
+                    'Wash complaint',
+              ),
+              subtitle: Text(
+                [
+                  complaint['message'],
+                  complaint['description'],
+                  complaint['status'],
+                ].where((value) => value != null).join('\n'),
+              ),
+              trailing: _isResolved(complaint)
+                  ? const Chip(label: Text('Resolved'))
+                  : TextButton(
+                      onPressed: () => _resolveComplaint(complaint),
+                      child: const Text('Resolve'),
+                    ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  bool _isResolved(Map<String, dynamic> complaint) {
+    final status = complaint['status']?.toString().toLowerCase();
+    return complaint['resolved'] == true ||
+        complaint['is_resolved'] == true ||
+        status == 'resolved' ||
+        status == 'closed';
+  }
+
+  Future<void> _setWash(
+    Map<String, dynamic> wash,
+    Map<String, dynamic> changes,
+  ) async {
+    try {
+      await widget.client.from('washes').update(changes).eq('id', wash['id']);
+      await _refresh();
+    } catch (error) {
+      if (mounted) _showError(error);
+    }
+  }
+
+  Future<void> _resolveComplaint(Map<String, dynamic> complaint) async {
+    final Map<String, dynamic> changes;
+    if (complaint.containsKey('is_resolved')) {
+      changes = {'is_resolved': true};
+    } else if (complaint.containsKey('resolved')) {
+      changes = {'resolved': true};
+    } else if (complaint.containsKey('status')) {
+      changes = {'status': 'resolved'};
+    } else if (complaint.containsKey('resolved_at')) {
+      changes = {'resolved_at': DateTime.now().toUtc().toIso8601String()};
+    } else {
+      _showError(
+        StateError(
+          'wash_complaints needs a resolution field (status, resolved, is_resolved, or resolved_at).',
+        ),
+      );
+      return;
+    }
+    final id = complaint['id'];
+    if (id == null) {
+      _showError(StateError('wash_complaints row is missing its id.'));
+      return;
+    }
+    try {
+      await widget.client.from('wash_complaints').update(changes).eq('id', id);
+      await _refresh();
+    } catch (error) {
+      if (mounted) _showError(error);
+    }
+  }
+
+  void _showError(Object error) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(error.toString())));
+  }
+}
+
+class _AdminData {
+  const _AdminData({required this.washes, required this.complaints});
+
+  final List<Map<String, dynamic>> washes;
+  final List<Map<String, dynamic>> complaints;
+}
+
+class _AdminError extends StatelessWidget {
+  const _AdminError({required this.error, required this.onRetry});
+
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(error.toString(), textAlign: TextAlign.center),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      ),
+    ),
+  );
+}
