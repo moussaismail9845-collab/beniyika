@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart' as fl;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -13,6 +15,7 @@ const _supabaseKey = 'sb_publishable_Y2ppf6tn3MZm-kAkWJl4Gg_fkFoC2Ei';
 const _ink = Color(0xFF173B3A);
 const _teal = Color(0xFF178F83);
 const _requestTimeout = Duration(seconds: 20);
+const _profileQueryTimeout = Duration(seconds: 5);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -652,6 +655,8 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   late Future<Map<String, dynamic>> _profile;
+  Object? _profileLoadError;
+  bool _profileErrorShown = false;
 
   @override
   void initState() {
@@ -660,14 +665,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<Map<String, dynamic>> _loadProfile() async {
-    var profile = await widget.client
-        .from('profiles')
-        .select('full_name, phone, role')
-        .eq('id', widget.user.id)
-        .maybeSingle()
-        .timeout(_requestTimeout);
+    try {
+      final profile = await widget.client
+          .from('profiles')
+          .select('full_name, phone, role')
+          .eq('id', widget.user.id)
+          .maybeSingle()
+          .timeout(_profileQueryTimeout);
+      if (profile != null) return profile;
 
-    if (profile == null) {
       final metadata = widget.user.userMetadata ?? const <String, dynamic>{};
       final name = metadata['full_name'];
       final role = metadata['role'];
@@ -682,20 +688,60 @@ class _ProfileScreenState extends State<ProfileScreen> {
               'phone': metadata['phone'],
               'role': role,
             }, onConflict: 'id')
-            .timeout(_requestTimeout);
-        profile = await widget.client
-            .from('profiles')
-            .select('full_name, phone, role')
-            .eq('id', widget.user.id)
-            .maybeSingle()
-            .timeout(_requestTimeout);
+            .timeout(_profileQueryTimeout);
+        return {
+          'full_name': name.trim(),
+          'phone': metadata['phone'],
+          'role': role,
+        };
       }
-    }
 
-    if (profile == null) {
-      throw StateError('profile_missing');
+      return _profileFallback(StateError('profile_missing'));
+    } catch (error) {
+      return _profileFallback(error);
     }
-    return profile;
+  }
+
+  Map<String, dynamic> _profileFallback(Object error) {
+    _profileLoadError = error;
+    return {'role': widget.user.userMetadata?['role'] ?? 'owner'};
+  }
+
+  void _showProfileFallbackMessage(BuildContext context) {
+    final error = _profileLoadError;
+    if (error == null || _profileErrorShown) return;
+    _profileErrorShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final detail = error is TimeoutException
+          ? 'Profile query timed out after 5 seconds.'
+          : error is PostgrestException
+          ? error.message
+          : error is AuthException
+          ? error.message
+          : error is StateError && error.message == 'profile_missing'
+          ? context.l10n.text('profile_missing')
+          : error.toString();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 12),
+            content: Text(
+              'Profile lookup failed: $detail '
+              'Opening your dashboard using account metadata.',
+            ),
+          ),
+        );
+    });
+  }
+
+  void _retryProfile() {
+    setState(() {
+      _profileLoadError = null;
+      _profileErrorShown = false;
+      _profile = _loadProfile();
+    });
   }
 
   @override
@@ -715,10 +761,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ],
             ),
-            body: _ProfileError(
-              error: snapshot.error!,
-              onRetry: () => setState(() => _profile = _loadProfile()),
-            ),
+            body: _ProfileError(error: snapshot.error!, onRetry: _retryProfile),
           );
         }
         if (!snapshot.hasData) {
@@ -736,6 +779,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             body: Center(child: CircularProgressIndicator()),
           );
         }
+        _showProfileFallbackMessage(context);
         final profile = snapshot.data!;
         return switch (profile['role']) {
           'admin' => AdminDashboard(client: widget.client, user: widget.user),
