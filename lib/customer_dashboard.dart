@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
@@ -26,7 +27,8 @@ class CustomerDashboard extends StatefulWidget {
   State<CustomerDashboard> createState() => _CustomerDashboardState();
 }
 
-class _CustomerDashboardState extends State<CustomerDashboard> {
+class _CustomerDashboardState extends State<CustomerDashboard>
+    with WidgetsBindingObserver {
   List<Map<String, dynamic>> _washes = [];
   List<Map<String, dynamic>> _tickets = [];
   Set<String> _favorites = {};
@@ -37,11 +39,18 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   bool _loading = true;
   bool _showAllCities = false;
   int _tab = 0;
+  int _loadGeneration = 0;
   Timer? _clock;
+  Timer? _reconnectDebounce;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
+      _handleConnectivityChanged,
+    );
     _load();
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
@@ -50,11 +59,33 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _clock?.cancel();
+    _reconnectDebounce?.cancel();
+    unawaited(_connectivitySubscription?.cancel());
     super.dispose();
   }
 
-  Future<void> _load() async {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _scheduleReconnect();
+  }
+
+  void _handleConnectivityChanged(List<ConnectivityResult> results) {
+    if (results.any((result) => result != ConnectivityResult.none)) {
+      _scheduleReconnect();
+    }
+  }
+
+  void _scheduleReconnect() {
+    _reconnectDebounce?.cancel();
+    _reconnectDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) unawaited(_load(detectLocation: false));
+    });
+  }
+
+  Future<void> _load({bool detectLocation = true}) async {
+    final generation = ++_loadGeneration;
     setState(() {
       _loading = true;
       _loadError = null;
@@ -75,7 +106,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             .eq('customer_id', widget.user.id)
             .timeout(_initialQueryTimeout),
       ]);
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _washes = (results[0] as List).cast<Map<String, dynamic>>();
         _tickets = (results[1] as List).cast<Map<String, dynamic>>();
@@ -86,7 +117,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         _loading = false;
       });
     } catch (error) {
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() {
           _loading = false;
           _loadError = error;
@@ -95,7 +126,9 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             .showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
-    unawaited(_detectLocation());
+    if (detectLocation && generation == _loadGeneration) {
+      unawaited(_detectLocation());
+    }
   }
 
   Future<void> _detectLocation() async {
@@ -151,11 +184,12 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   }
 
   List<Map<String, dynamic>> get _visibleWashes {
+    final city = _city;
     final rows = _washes.where((wash) {
       if (!_showAllCities &&
-          _city != null &&
+          city != null &&
           (wash['city']?.toString().toLowerCase() ?? '') !=
-              _city!.toLowerCase()) {
+              city.toLowerCase()) {
         return false;
       }
       return true;
@@ -170,9 +204,9 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         return distanceA.compareTo(distanceB);
       }
       final sameCityA =
-          a['city']?.toString().toLowerCase() == _city?.toLowerCase();
+          a['city']?.toString().toLowerCase() == city?.toLowerCase();
       final sameCityB =
-          b['city']?.toString().toLowerCase() == _city?.toLowerCase();
+          b['city']?.toString().toLowerCase() == city?.toLowerCase();
       return (sameCityB ? 1 : 0).compareTo(sameCityA ? 1 : 0);
     });
     return rows;
@@ -199,7 +233,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   List<Map<String, dynamic>> get _currentTickets {
     final now = DateTime.now();
     return _tickets.where((ticket) {
-      final status = ticket['status'];
+      final status = ticket['status']?.toString().toLowerCase();
       if (const ['booked', 'waiting', 'washing', 'ready'].contains(status)) {
         return true;
       }
@@ -349,7 +383,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         'customer_name':
             widget.user.userMetadata?['full_name']?.toString() ?? '',
         'customer_phone': widget.user.userMetadata?['phone']?.toString(),
-        'plate_number': result.plate.toUpperCase(),
+        'plate_number': normalizePlate(result.plate),
         'car_size': result.carSize,
         'service_name': result.serviceName,
         'price': result.price,
@@ -432,6 +466,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
 
   Widget _discover() {
     final tickets = _currentTickets;
+    final city = _city;
+    final locationMessage = _locationMessage;
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -449,11 +485,11 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             children: [
               Expanded(
                 child: Text(
-                  _city == null
+                  city == null
                       ? context.l10n.text('car_washes')
                       : context.l10n
                             .text('car_washes_near')
-                            .replaceAll('{city}', _city!),
+                            .replaceAll('{city}', city),
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
@@ -470,11 +506,11 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               ),
             ],
           ),
-          if (_locationMessage != null)
+          if (locationMessage != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
-                _locationMessage!,
+                locationMessage,
                 style: const TextStyle(color: Colors.black54, fontSize: 12),
               ),
             ),
@@ -490,7 +526,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   }
 
   Widget _orderCard(Map<String, dynamic> ticket) {
-    final status = ticket['status']?.toString() ?? 'waiting';
+    final status = ticket['status']?.toString().toLowerCase() ?? 'waiting';
+    final statusLabel = context.l10n.text(status);
     final wash = _washes
         .where((row) => row['id'] == ticket['wash_id'])
         .firstOrNull;
@@ -512,7 +549,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                 ),
-                Text(status.toUpperCase()),
+                Text(statusLabel),
               ],
             ),
             const SizedBox(height: 8),
@@ -545,9 +582,11 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   }
 
   Widget _washCard(Map<String, dynamic> wash) {
-    final id = wash['id'].toString();
+    final id = wash['id']?.toString() ?? '';
     final favorite = _favorites.contains(id);
     final distance = _distanceTo(wash);
+    final ratingCount =
+        int.tryParse(wash['rating_count']?.toString() ?? '') ?? 0;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Padding(
@@ -619,7 +658,11 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                 ],
                 const Spacer(),
                 const Icon(Icons.star, color: Colors.amber, size: 18),
-                Text('${wash['rating'] ?? '—'} (${wash['rating_count'] ?? 0})'),
+                Text(
+                  ratingCount == 0
+                      ? context.l10n.text('not_rated_yet')
+                      : '${wash['rating'] ?? '—'} ($ratingCount)',
+                ),
               ],
             ),
             if (wash['loyalty_offer']?.toString().isNotEmpty == true)
@@ -700,8 +743,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     final history = _tickets
         .where(
           (ticket) =>
-              ticket['status'] == 'delivered' ||
-              ticket['status'] == 'cancelled',
+              ticket['status']?.toString().toLowerCase() == 'delivered' ||
+              ticket['status']?.toString().toLowerCase() == 'cancelled',
         )
         .toList();
     return RefreshIndicator(
@@ -723,7 +766,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               ),
               subtitle: Text(
                 '${shortDate(ticket['completed_at'] ?? ticket['created_at'])}'
-                ' · ${ticket['payment_method'] ?? '—'}',
+                ' · ${ticket['payment_method'] == null ? '—' : context.l10n.text(ticket['payment_method'].toString().toLowerCase())}',
               ),
               trailing: Text(money(ticket['price'])),
             ),
@@ -902,6 +945,29 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
     });
   }
 
+  bool get _canSubmit =>
+      normalizePlate(_plate.text).isNotEmpty &&
+      _size != null &&
+      _service != null &&
+      _scheduled != null;
+
+  void _submit() {
+    final size = _size;
+    final service = _service;
+    final scheduled = _scheduled;
+    if (size == null || service == null || scheduled == null) return;
+    Navigator.pop(
+      context,
+      _AppointmentDraft(
+        plate: normalizePlate(_plate.text),
+        carSize: size,
+        serviceName: service,
+        price: _price,
+        scheduledTime: scheduled,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(
@@ -919,6 +985,7 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
           TextField(
             controller: _plate,
             textCapitalization: TextCapitalization.characters,
+            inputFormatters: const [PlateNumberTextInputFormatter()],
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: context.l10n.text('plate_number'),
@@ -991,22 +1058,7 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
         child: Text(context.l10n.text('cancel')),
       ),
       FilledButton(
-        onPressed:
-            _plate.text.trim().isEmpty ||
-                _size == null ||
-                _service == null ||
-                _scheduled == null
-            ? null
-            : () => Navigator.pop(
-                context,
-                _AppointmentDraft(
-                  plate: _plate.text.trim().toUpperCase(),
-                  carSize: _size!,
-                  serviceName: _service!,
-                  price: _price,
-                  scheduledTime: _scheduled!,
-                ),
-              ),
+        onPressed: _canSubmit ? _submit : null,
         child: Text(context.l10n.text('book')),
       ),
     ],
@@ -1027,16 +1079,21 @@ class PublicTrackingScreen extends StatefulWidget {
   State<PublicTrackingScreen> createState() => _PublicTrackingScreenState();
 }
 
-class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
+class _PublicTrackingScreenState extends State<PublicTrackingScreen>
+    with WidgetsBindingObserver {
   late Future<Map<String, dynamic>?> _ticket = _load();
   Timer? _clock;
+  Timer? _reconnectDebounce;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   final Map<String, Future<String?>> _washPhoneRequests = {};
 
   Future<Map<String, dynamic>?> _load() async {
-    final response = await widget.client.rpc(
-      'get_ticket_by_track_token',
-      params: {'p_track_token': widget.trackToken},
-    ).timeout(_initialQueryTimeout);
+    final response = await widget.client
+        .rpc(
+          'get_ticket_by_track_token',
+          params: {'p_track_token': widget.trackToken},
+        )
+        .timeout(_initialQueryTimeout);
 
     if (response is Map<String, dynamic>) {
       return response;
@@ -1067,23 +1124,45 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
   Future<String?> _washPhoneFor(Map<String, dynamic> ticket) {
     final washId = ticket['wash_id']?.toString();
     if (washId == null || washId.isEmpty) return Future.value(null);
-    return _washPhoneRequests.putIfAbsent(
-      washId,
-      () => _loadWashPhone(washId),
-    );
+    return _washPhoneRequests.putIfAbsent(washId, () => _loadWashPhone(washId));
   }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
+      _handleConnectivityChanged,
+    );
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() => _ticket = _load());
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _scheduleReconnect();
+  }
+
+  void _handleConnectivityChanged(List<ConnectivityResult> results) {
+    if (results.any((result) => result != ConnectivityResult.none)) {
+      _scheduleReconnect();
+    }
+  }
+
+  void _scheduleReconnect() {
+    _reconnectDebounce?.cancel();
+    _reconnectDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => _ticket = _load());
+    });
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _clock?.cancel();
+    _reconnectDebounce?.cancel();
+    unawaited(_connectivitySubscription?.cancel());
     super.dispose();
   }
 
@@ -1120,7 +1199,7 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
   );
 
   Widget _trackingCard(Map<String, dynamic> ticket) {
-    final status = ticket['status']?.toString() ?? 'waiting';
+    final status = ticket['status']?.toString().toLowerCase() ?? 'waiting';
     final stageStarted = status == 'washing'
         ? ticket['started_at']
         : status == 'ready'
@@ -1143,7 +1222,10 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
               Text(
                 context.l10n
                     .text('status_label')
-                    .replaceAll('{status}', status.toUpperCase()),
+                    .replaceAll(
+                      '{status}',
+                      context.l10n.text(status.toLowerCase()),
+                    ),
               ),
               Text(
                 context.l10n

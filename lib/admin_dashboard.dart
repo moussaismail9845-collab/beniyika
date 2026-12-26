@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -17,9 +20,47 @@ class AdminDashboard extends StatefulWidget {
   State<AdminDashboard> createState() => _AdminDashboardState();
 }
 
-class _AdminDashboardState extends State<AdminDashboard> {
+class _AdminDashboardState extends State<AdminDashboard>
+    with WidgetsBindingObserver {
   late Future<_AdminData> _data = _loadData();
+  Timer? _refreshDebounce;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   bool _showComplaints = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
+      _handleConnectivityChanged,
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _refreshDebounce?.cancel();
+    unawaited(_connectivitySubscription?.cancel());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _scheduleRefresh();
+  }
+
+  void _handleConnectivityChanged(List<ConnectivityResult> results) {
+    if (results.any((result) => result != ConnectivityResult.none)) {
+      _scheduleRefresh();
+    }
+  }
+
+  void _scheduleRefresh() {
+    _refreshDebounce?.cancel();
+    _refreshDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) unawaited(_refresh());
+    });
+  }
 
   Future<_AdminData> _loadData() async {
     final results = await Future.wait([
@@ -183,8 +224,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
                               .text('subscription_status')
                               .replaceAll(
                                 '{status}',
-                                wash['subscription_status']?.toString() ??
-                                    context.l10n.text('unknown'),
+                                context.l10n.text(
+                                  wash['subscription_status']
+                                          ?.toString()
+                                          .toLowerCase() ??
+                                      'unknown',
+                                ),
                               ),
                         ),
                       ],
@@ -264,7 +309,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 [
                   complaint['message'],
                   complaint['description'],
-                  complaint['status'],
+                  complaint['status'] == null
+                      ? null
+                      : context.l10n.text(
+                          complaint['status'].toString().toLowerCase(),
+                        ),
                 ].where((value) => value != null).join('\n'),
               ),
               trailing: _isResolved(complaint)

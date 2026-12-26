@@ -42,6 +42,7 @@ dependencies:
   geocoding: ^5.1.0
   image_picker: ^1.2.4
   url_launcher: ^6.3.3
+  connectivity_plus: ^7.3.1
 
 dev_dependencies:
   flutter_test:
