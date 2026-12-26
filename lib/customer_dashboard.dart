@@ -939,7 +939,8 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
       .from('wash_tickets')
       .select()
       .eq('track_token', widget.trackToken)
-      .maybeSingle();
+      .maybeSingle()
+      .timeout(_initialQueryTimeout);
 
   @override
   void initState() {

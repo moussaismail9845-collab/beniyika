@@ -1149,11 +1149,13 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
         widget.client
             .from('wash_services')
             .select()
-            .eq('wash_id', widget.wash['id']),
+            .eq('wash_id', widget.wash['id'])
+            .timeout(_initialRequestTimeout),
         widget.client
             .from('vehicles')
             .select('car_brand')
-            .eq('wash_id', widget.wash['id']),
+            .eq('wash_id', widget.wash['id'])
+            .timeout(_initialRequestTimeout),
       ]);
       if (!mounted) return;
       setState(() {
@@ -1842,7 +1844,8 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
     final rows = await widget.client
         .from('wash_services')
         .select()
-        .eq('wash_id', widget.washId);
+        .eq('wash_id', widget.washId)
+        .timeout(_initialRequestTimeout);
     return rows;
   }
 
@@ -2006,7 +2009,8 @@ class _CashReportsTabState extends State<_CashReportsTab> {
         .eq('wash_id', widget.wash['id'])
         .eq('status', 'delivered')
         .order('completed_at', ascending: false)
-        .limit(500);
+        .limit(500)
+        .timeout(_initialRequestTimeout);
     return rows;
   }
 
@@ -2016,7 +2020,8 @@ class _CashReportsTabState extends State<_CashReportsTab> {
         .select()
         .eq('wash_id', widget.wash['id'])
         .order('created_at', ascending: false)
-        .limit(200);
+        .limit(200)
+        .timeout(_initialRequestTimeout);
     return rows;
   }
 
