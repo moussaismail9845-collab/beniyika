@@ -1809,8 +1809,6 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
                     value: _busy,
                     onChanged: (value) => setState(() => _busy = value),
                   ),
-                  _settingField(_ownerPin, context.l10n.text('owner_pin')),
-                  _settingField(_staffPin, context.l10n.text('staff_pin')),
                   Text(
                     context.l10n.text('staff_permissions'),
                     style: Theme.of(context).textTheme.titleSmall,
@@ -2751,28 +2749,10 @@ class _CashReportsTabState extends State<_CashReportsTab> {
     );
     if (confirm != true) return;
     try {
-      final vehicle = await widget.client
-          .from('vehicles')
-          .select('total_debt')
-          .eq('wash_id', widget.wash['id'])
-          .eq('plate_number', ticket['plate_number'] ?? '')
-          .maybeSingle();
       await widget.client
           .from('wash_tickets')
           .update({'payment_method': 'cash', 'payment_status': 'paid'})
           .eq('id', ticket['id']);
-      if (vehicle != null) {
-        final left =
-            (asDouble(vehicle['total_debt']) - asDouble(ticket['price'])).clamp(
-              0,
-              double.infinity,
-            );
-        await widget.client
-            .from('vehicles')
-            .update({'total_debt': left})
-            .eq('wash_id', widget.wash['id'])
-            .eq('plate_number', ticket['plate_number'] ?? '');
-      }
       await _refresh();
     } catch (error) {
       if (mounted) {
