@@ -655,13 +655,23 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                 IconButton(
                   tooltip: context.l10n.text('directions'),
                   onPressed: () {
-                    final address =
-                        '${wash['address'] ?? ''}, ${wash['city'] ?? ''}';
+                    final latitude =
+                        wash['latitude'] ?? wash['lat'] ?? wash['location_lat'];
+                    final longitude =
+                        wash['longitude'] ??
+                        wash['lng'] ??
+                        wash['location_lng'];
+                    final hasCoordinates =
+                        latitude?.toString().trim().isNotEmpty == true &&
+                        longitude?.toString().trim().isNotEmpty == true;
+                    final location = hasCoordinates
+                        ? '$latitude,$longitude'
+                        : '${wash['address'] ?? ''}, ${wash['city'] ?? ''}';
                     launchExternal(
                       context,
                       Uri.https('www.google.com', '/maps/search/', {
                         'api': '1',
-                        'query': address,
+                        'query': location,
                       }),
                       mode: LaunchMode.externalApplication,
                     );
@@ -843,22 +853,29 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
       lastDate: DateTime.now().add(const Duration(days: 90)),
       initialDate: DateTime.now().add(const Duration(days: 1)),
     );
-    if (date == null || !mounted) return;
+    if (!mounted || date == null) return;
     final time = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(
         DateTime.now().add(const Duration(hours: 1)),
       ),
     );
-    if (time == null) return;
-    setState(() {
-      _scheduled = DateTime(
-        date.year,
-        date.month,
-        date.day,
-        time.hour,
-        time.minute,
+    if (!mounted || time == null) return;
+    final scheduled = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    );
+    if (!scheduled.isAfter(DateTime.now())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.text('appointment_time_past'))),
       );
+      return;
+    }
+    setState(() {
+      _scheduled = scheduled;
     });
   }
 
@@ -897,6 +914,7 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
           TextField(
             controller: _plate,
             textCapitalization: TextCapitalization.characters,
+            onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: context.l10n.text('plate_number'),
             ),
@@ -921,7 +939,10 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
                 child: Text(context.l10n.text('pickup')),
               ),
             ],
-            onChanged: (value) => setState(() => _size = value),
+            onChanged: (value) {
+              setState(() => _size = value);
+              _updateService(_service);
+            },
           ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
@@ -1004,6 +1025,7 @@ class PublicTrackingScreen extends StatefulWidget {
 class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
   late Future<Map<String, dynamic>?> _ticket = _load();
   Timer? _clock;
+  final Map<String, Future<String?>> _washPhoneRequests = {};
 
   Future<Map<String, dynamic>?> _load() => widget.client
       .from('wash_tickets')
@@ -1011,6 +1033,32 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
       .eq('track_token', widget.trackToken)
       .maybeSingle()
       .timeout(_initialQueryTimeout);
+
+  Future<String?> _loadWashPhone(String washId) async {
+    try {
+      final wash = await widget.client
+          .from('washes')
+          .select('phone')
+          .eq('id', washId)
+          .maybeSingle()
+          .timeout(_initialQueryTimeout);
+      final phone = wash?['phone']?.toString().trim();
+      return phone == null || phone.isEmpty ? null : phone;
+    } catch (error, stackTrace) {
+      debugPrint('Could not load wash phone for public tracking: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      return null;
+    }
+  }
+
+  Future<String?> _washPhoneFor(Map<String, dynamic> ticket) {
+    final washId = ticket['wash_id']?.toString();
+    if (washId == null || washId.isEmpty) return Future.value(null);
+    return _washPhoneRequests.putIfAbsent(
+      washId,
+      () => _loadWashPhone(washId),
+    );
+  }
 
   @override
   void initState() {
@@ -1041,7 +1089,8 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
             if (snapshot.hasError) {
               return _trackingMessage(snapshot.error.toString());
             }
-            if (!snapshot.hasData) {
+            if (snapshot.connectionState != ConnectionState.done &&
+                !snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
             final ticket = snapshot.data;
@@ -1101,17 +1150,25 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
                 icon: const Icon(Icons.chat),
                 label: Text(context.l10n.text('inquire_add_note')),
               ),
-              if ((ticket['customer_phone']?.toString() ?? '').isNotEmpty)
-                OutlinedButton.icon(
-                  onPressed: () => launchExternal(
-                    context,
-                    Uri(
-                      scheme: 'tel',
-                      path: ticket['customer_phone'].toString(),
-                    ),
-                  ),
-                  icon: const Icon(Icons.call),
-                  label: Text(context.l10n.text('call')),
+              if ((ticket['wash_id']?.toString() ?? '').isNotEmpty)
+                FutureBuilder<String?>(
+                  future: _washPhoneFor(ticket),
+                  builder: (context, snapshot) {
+                    final phone = snapshot.data;
+                    if (snapshot.connectionState != ConnectionState.done ||
+                        phone == null ||
+                        phone.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    return OutlinedButton.icon(
+                      onPressed: () => launchExternal(
+                        context,
+                        Uri(scheme: 'tel', path: phone),
+                      ),
+                      icon: const Icon(Icons.call),
+                      label: Text(context.l10n.text('call')),
+                    );
+                  },
                 ),
               if (status == 'delivered' && ticket['rating'] == null)
                 FilledButton.icon(

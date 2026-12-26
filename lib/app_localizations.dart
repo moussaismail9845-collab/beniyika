@@ -571,6 +571,7 @@ class AppLocalizations {
       'submit_review': 'Submit review',
       'book_at': 'Book at {wash}',
       'choose_appointment_time': 'Choose appointment time',
+      'appointment_time_past': 'Choose a future time.',
       'public_wash_tracking': 'Public wash tracking',
       'tracking_link_not_found': 'Tracking link not found.',
       'status_label': 'Status: {status}',
@@ -748,6 +749,7 @@ class AppLocalizations {
       'submit_review': 'Yorumu gönder',
       'book_at': '{wash} için randevu al',
       'choose_appointment_time': 'Randevu saatini seçin',
+      'appointment_time_past': 'Geçmiş bir saat seçemezsiniz.',
       'public_wash_tracking': 'Herkese açık yıkama takibi',
       'tracking_link_not_found': 'Takip bağlantısı bulunamadı.',
       'status_label': 'Durum: {status}',
@@ -926,6 +928,7 @@ class AppLocalizations {
       'submit_review': 'إرسال التقييم',
       'book_at': 'احجز لدى {wash}',
       'choose_appointment_time': 'اختر وقت الموعد',
+      'appointment_time_past': 'لا يمكنك اختيار وقتٍ في الماضي.',
       'public_wash_tracking': 'متابعة الغسيل العامة',
       'tracking_link_not_found': 'لم يتم العثور على رابط التتبع.',
       'status_label': 'الحالة: {status}',
@@ -1105,6 +1108,7 @@ class AppLocalizations {
       'submit_review': 'Envoyer l’avis',
       'book_at': 'Réserver chez {wash}',
       'choose_appointment_time': 'Choisir l’heure du rendez-vous',
+      'appointment_time_past': 'Veuillez choisir une heure future.',
       'public_wash_tracking': 'Suivi public du lavage',
       'tracking_link_not_found': 'Lien de suivi introuvable.',
       'status_label': 'Statut : {status}',
@@ -1121,6 +1125,9 @@ class AppLocalizations {
           'Ville inconnue ; toutes les villes sont affichées.',
       'location_city_unknown_short': 'Ville introuvable.',
     },
+    'de': {'appointment_time_past': 'Bitte wählen Sie eine zukünftige Uhrzeit.'},
+    'es': {'appointment_time_past': 'Elige una hora futura.'},
+    'nl': {'appointment_time_past': 'Kies een tijdstip in de toekomst.'},
   };
 
   static const _guides = <String, List<String>>{

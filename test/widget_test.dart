@@ -1,6 +1,7 @@
 import 'dart:ui' show Size;
 
 import 'package:beniyika/app_language.dart';
+import 'package:beniyika/app_localizations.dart';
 import 'package:beniyika/main.dart';
 import 'package:flutter/widgets.dart'
     show Directionality, Locale, TextDirection;
@@ -8,6 +9,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('past appointment message is translated for every supported locale', () {
+    final englishMessage = const AppLocalizations(
+      Locale('en'),
+    ).text('appointment_time_past');
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      final message = AppLocalizations(locale).text('appointment_time_past');
+      expect(message, isNotEmpty);
+      if (locale.languageCode != 'en') {
+        expect(message, isNot(englishMessage));
+      }
+    }
+  });
+
   testWidgets('shows the detected-language sign-in form', (
     WidgetTester tester,
   ) async {
