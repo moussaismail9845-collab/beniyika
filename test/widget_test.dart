@@ -2,8 +2,12 @@ import 'dart:ui' show Size;
 
 import 'package:beniyika/app_language.dart';
 import 'package:beniyika/app_localizations.dart';
+import 'package:beniyika/dashboard_common.dart';
 import 'package:beniyika/main.dart';
 import 'package:beniyika/owner_dashboard.dart' show CashReportSummary;
+import 'package:material_ui/material_ui.dart'
+    as material
+    show Color, Colors, Theme;
 import 'package:flutter/widgets.dart'
     show Directionality, Locale, TextDirection;
 import 'package:flutter_test/flutter_test.dart';
@@ -116,6 +120,29 @@ void main() {
     }
   });
 
+  test('status and action colors meet WCAG AA contrast', () {
+    final statusColors = [
+      dashboardWaitingBlue,
+      dashboardWashingPurple,
+      dashboardReadyGreen,
+      dashboardDebtRed,
+    ];
+    for (final color in statusColors) {
+      expect(
+        _contrastRatio(material.Colors.white, color),
+        greaterThanOrEqualTo(4.5),
+      );
+    }
+    expect(
+      _contrastRatio(dashboardNavy, dashboardGold),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      _contrastRatio(dashboardMuted, dashboardSand),
+      greaterThanOrEqualTo(4.5),
+    );
+  });
+
   testWidgets('shows the detected-language sign-in form', (
     WidgetTester tester,
   ) async {
@@ -171,4 +198,50 @@ void main() {
     expect(signIn, findsOneWidget);
     expect(Directionality.of(tester.element(signIn)), TextDirection.rtl);
   });
+
+  testWidgets('renders RTL and LTR sign-in forms on a narrow phone', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(() => selectedAppLocale.value = null);
+
+    for (final locale in [const Locale('ar'), const Locale('en')]) {
+      selectedAppLocale.value = locale;
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      );
+      await tester.pumpWidget(MyApp(client: client));
+      await tester.pumpAndSettle();
+
+      final signIn = find.text(
+        const {'ar': 'تسجيل الدخول', 'en': 'Sign in'}[locale.languageCode]!,
+      );
+      expect(signIn, findsOneWidget);
+      expect(
+        Directionality.of(tester.element(signIn)),
+        locale.languageCode == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+      );
+      expect(
+        material.Theme.of(tester.element(signIn))
+            .textTheme
+            .bodyMedium
+            ?.fontFamily,
+        locale.languageCode == 'ar' ? 'Cairo' : 'Montserrat',
+      );
+      expect(tester.takeException(), isNull);
+    }
+  });
+}
+
+double _contrastRatio(material.Color foreground, material.Color background) {
+  final first = foreground.computeLuminance();
+  final second = background.computeLuminance();
+  final lighter = first > second ? first : second;
+  final darker = first > second ? second : first;
+  return (lighter + 0.05) / (darker + 0.05);
 }

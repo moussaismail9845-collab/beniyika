@@ -3,8 +3,103 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'app_localizations.dart';
 
-const dashboardBlue = Color(0xFF0066FF);
-const dashboardInk = Color(0xFF173B3A);
+const dashboardNavy = Color(0xFF102A43);
+const dashboardGold = Color(0xFFF2B84B);
+const dashboardGoldText = Color(0xFF795400);
+const dashboardSand = Color(0xFFF5EFE3);
+const dashboardWaitingBlue = Color(0xFF1D4F91);
+const dashboardWashingPurple = Color(0xFF5B2C83);
+const dashboardReadyGreen = Color(0xFF176534);
+const dashboardDebtRed = Color(0xFFA61B1B);
+const dashboardMuted = Color(0xFF475569);
+const dashboardBlue = dashboardWaitingBlue;
+const dashboardInk = dashboardNavy;
+
+Color ticketStatusColor(String status) => switch (status.toLowerCase()) {
+  'booked' || 'waiting' => dashboardWaitingBlue,
+  'washing' => dashboardWashingPurple,
+  'ready' || 'delivered' => dashboardReadyGreen,
+  'cancelled' => dashboardDebtRed,
+  _ => dashboardNavy,
+};
+
+class WashDoodleBackground extends StatelessWidget {
+  const WashDoodleBackground({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: const _WashDoodlePainter(),
+    child: SizedBox.expand(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: child,
+      ),
+    ),
+  );
+}
+
+class _WashDoodlePainter extends CustomPainter {
+  const _WashDoodlePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = dashboardSand);
+    final navyLine = Paint()
+      ..color = const Color(0x1B102A43)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final goldLine = Paint()
+      ..color = const Color(0x1FF2B84B)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (var index = 0, y = 24.0; y < size.height; index++, y += 92) {
+      _drawEdgeDoodles(canvas, 0, y, index, navyLine, goldLine);
+      _drawEdgeDoodles(
+        canvas,
+        size.width - 7,
+        y + 38,
+        index + 1,
+        goldLine,
+        navyLine,
+      );
+    }
+  }
+
+  void _drawEdgeDoodles(
+    Canvas canvas,
+    double x,
+    double y,
+    int index,
+    Paint first,
+    Paint second,
+  ) {
+    canvas.drawCircle(Offset(x + 3, y + 3), 2, first);
+    canvas.drawCircle(Offset(x + 6, y + 8), 1.3, second);
+    final drop = Path()
+      ..moveTo(x + 3.5, y + 14)
+      ..quadraticBezierTo(x + 0.5, y + 18, x + 3.5, y + 20)
+      ..quadraticBezierTo(x + 6.5, y + 18, x + 3.5, y + 14);
+    canvas.drawPath(drop, first);
+
+    final carY = y + 27;
+    final car = Path()
+      ..moveTo(x + 0.5, carY + 4)
+      ..lineTo(x + 1, carY + 1.8)
+      ..lineTo(x + 2.5, carY + 0.5)
+      ..lineTo(x + 5, carY + 0.5)
+      ..lineTo(x + 6.5, carY + 2)
+      ..lineTo(x + 7, carY + 4)
+      ..close();
+    canvas.drawPath(car, index.isEven ? second : first);
+    canvas.drawCircle(Offset(x + 2, carY + 4), .8, first);
+    canvas.drawCircle(Offset(x + 5.5, carY + 4), .8, first);
+  }
+
+  @override
+  bool shouldRepaint(_WashDoodlePainter oldDelegate) => false;
+}
 
 double asDouble(Object? value) {
   if (value is num) return value.toDouble();
@@ -148,7 +243,7 @@ class _BouncingClockWidgetState extends State<BouncingClockWidget>
       child: const Icon(
         Icons.access_time_rounded,
         size: 17,
-        color: dashboardBlue,
+        color: Colors.white,
       ),
     );
   }
