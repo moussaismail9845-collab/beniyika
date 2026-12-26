@@ -534,6 +534,8 @@ class AppLocalizations {
       'close_day': 'Close day',
       'daily_closing_saved': 'Daily closing saved.',
       'daily_closing_failed': 'Daily closing was not saved: {error}',
+      'daily_closing_exists':
+          'A daily closing has already been saved for today.',
       'confirm_settle_debt': 'Mark {amount} for {plate} as paid in cash?',
       'settle': 'Settle',
       'inquire_add_note': 'Inquire / add note',
@@ -712,6 +714,7 @@ class AppLocalizations {
       'close_day': 'Günü kapat',
       'daily_closing_saved': 'Gün sonu kaydedildi.',
       'daily_closing_failed': 'Gün sonu kaydedilemedi: {error}',
+      'daily_closing_exists': 'Bugün için gün sonu zaten kaydedildi.',
       'confirm_settle_debt': '{plate} plakalı araç için {amount} tutarındaki borç nakit ödendi olarak işaretlensin mi?',
       'settle': 'Kapat',
       'inquire_add_note': 'Soru sor / not ekle',
@@ -890,6 +893,7 @@ class AppLocalizations {
       'close_day': 'إغلاق اليوم',
       'daily_closing_saved': 'تم حفظ إغلاق اليوم.',
       'daily_closing_failed': 'تعذر حفظ إغلاق اليوم: {error}',
+      'daily_closing_exists': 'تم حفظ إغلاق اليوم مسبقاً.',
       'confirm_settle_debt':
           'هل تريد تسجيل مبلغ {amount} للوحة {plate} كمدفوع نقداً؟',
       'settle': 'تسوية',
@@ -1070,6 +1074,8 @@ class AppLocalizations {
       'daily_closing_saved': 'Clôture journalière enregistrée.',
       'daily_closing_failed':
           'Échec de l’enregistrement de la clôture : {error}',
+      'daily_closing_exists':
+          'La clôture d’aujourd’hui a déjà été enregistrée.',
       'confirm_settle_debt':
           'Marquer les {amount} de la plaque {plate} comme payés en espèces ?',
       'settle': 'Régler',
@@ -1125,9 +1131,19 @@ class AppLocalizations {
           'Ville inconnue ; toutes les villes sont affichées.',
       'location_city_unknown_short': 'Ville introuvable.',
     },
-    'de': {'appointment_time_past': 'Bitte wählen Sie eine zukünftige Uhrzeit.'},
-    'es': {'appointment_time_past': 'Elige una hora futura.'},
-    'nl': {'appointment_time_past': 'Kies een tijdstip in de toekomst.'},
+    'de': {
+      'appointment_time_past': 'Bitte wählen Sie eine zukünftige Uhrzeit.',
+      'daily_closing_exists':
+          'Der Tagesabschluss für heute wurde bereits gespeichert.',
+    },
+    'es': {
+      'appointment_time_past': 'Elige una hora futura.',
+      'daily_closing_exists': 'El cierre diario de hoy ya se guardó.',
+    },
+    'nl': {
+      'appointment_time_past': 'Kies een tijdstip in de toekomst.',
+      'daily_closing_exists': 'De dagafsluiting voor vandaag is al opgeslagen.',
+    },
   };
 
   static const _guides = <String, List<String>>{

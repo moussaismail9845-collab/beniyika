@@ -23,6 +23,19 @@ void main() {
     }
   });
 
+  test('daily closing duplicate message is translated for every locale', () {
+    final englishMessage = const AppLocalizations(Locale('en'))
+        .text('daily_closing_exists');
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      final message = AppLocalizations(locale).text('daily_closing_exists');
+      expect(message, isNotEmpty);
+      if (locale.languageCode != 'en') {
+        expect(message, isNot(englishMessage));
+      }
+    }
+  });
+
   testWidgets('shows the detected-language sign-in form', (
     WidgetTester tester,
   ) async {

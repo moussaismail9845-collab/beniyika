@@ -58,6 +58,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   Timer? _clock;
   int _tab = 0;
   List<Map<String, dynamic>>? _previousTickets;
+  String? _ticketsStreamWashId;
+  Stream<List<Map<String, dynamic>>>? _ticketsStream;
 
   @override
   void initState() {
@@ -92,6 +94,29 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
 
   Future<void> _refreshWash() async {
     setState(() => _washFuture = _loadWash());
+  }
+
+  Stream<List<Map<String, dynamic>>> _createTicketsStream(String washId) =>
+      widget.client
+          .from('wash_tickets')
+          .stream(primaryKey: ['id'])
+          .eq('wash_id', washId);
+
+  Stream<List<Map<String, dynamic>>> _ticketsStreamFor(String washId) {
+    if (_ticketsStreamWashId != washId) {
+      _ticketsStreamWashId = washId;
+      _ticketsStream = _createTicketsStream(washId);
+      _previousTickets = null;
+    }
+    return _ticketsStream!;
+  }
+
+  void _retryTickets(String washId) {
+    setState(() {
+      _ticketsStream = _createTicketsStream(washId);
+      _ticketsStreamWashId = washId;
+      _previousTickets = null;
+    });
   }
 
   @override
@@ -138,12 +163,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
 
   Widget _buildDashboard(Map<String, dynamic> wash) {
     final washId = wash['id'].toString();
-    final stream = widget.client
-        .from('wash_tickets')
-        .stream(primaryKey: ['id'])
-        .eq('wash_id', washId);
     return StreamBuilder<List<Map<String, dynamic>>>(
-      stream: stream,
+      stream: _ticketsStreamFor(washId),
       builder: (context, snapshot) {
         final tickets = snapshot.data ?? const <Map<String, dynamic>>[];
         if (snapshot.hasData) _observeNotifications(tickets);
@@ -195,7 +216,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           body: snapshot.hasError
               ? _OwnerError(
                   error: snapshot.error!,
-                  onRetry: _refreshWash,
+                  onRetry: () => _retryTickets(washId),
                   client: widget.client,
                 )
               : IndexedStack(
@@ -277,7 +298,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     }
   }
 
-  Future<void> _advance(
+  Future<bool> _advance(
     Map<String, dynamic> ticket,
     String nextStatus, {
     String? paymentMethod,
@@ -292,8 +313,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         },
       );
       if (mounted) Navigator.of(context).maybePop();
+      return true;
     } catch (error) {
       if (mounted) _showError(error);
+      return false;
     }
   }
 
@@ -621,7 +644,7 @@ class _ActiveBoard extends StatelessWidget {
   final List<Map<String, dynamic>> tickets;
   final SupabaseClient client;
   final VoidCallback onAdd;
-  final Future<void> Function(
+  final Future<bool> Function(
     Map<String, dynamic> ticket,
     String status, {
     String? paymentMethod,
@@ -795,8 +818,8 @@ class _ActiveBoard extends StatelessWidget {
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: () async {
-                    await onChangeStatus(ticket, 'ready');
-                    if (context.mounted) {
+                    final updated = await onChangeStatus(ticket, 'ready');
+                    if (updated && context.mounted) {
                       await _sendReadyMessage(context, ticket);
                     }
                   },
@@ -1027,7 +1050,7 @@ class _AppointmentsTab extends StatelessWidget {
 
   final Map<String, dynamic> wash;
   final List<Map<String, dynamic>> tickets;
-  final Future<void> Function(
+  final Future<bool> Function(
     Map<String, dynamic> ticket,
     String status, {
     String? paymentMethod,
@@ -2076,6 +2099,8 @@ class _CashReportsTab extends StatefulWidget {
 
 class _CashReportsTabState extends State<_CashReportsTab> {
   int _tab = 0;
+  bool _isClosing = false;
+  bool? _closingDayColumnAvailable;
   late Future<List<Map<String, dynamic>>> _tickets = _loadTickets();
   late Future<List<Map<String, dynamic>>> _expenses = _loadExpenses();
 
@@ -2226,7 +2251,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
               ),
             const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: () => _closeDay(today, sum(today)),
+              onPressed: _isClosing ? null : () => _closeDay(today, sum(today)),
               icon: const Icon(Icons.lock_clock),
               label: Text(context.l10n.text('daily_closing')),
             ),
@@ -2445,51 +2470,68 @@ class _CashReportsTabState extends State<_CashReportsTab> {
     List<Map<String, dynamic>> tickets,
     double revenue,
   ) async {
-    final cash = tickets
-        .where((row) => row['payment_method'] == 'cash')
-        .fold(0.0, (sum, row) => sum + asDouble(row['price']));
-    final card = tickets
-        .where((row) => row['payment_method'] == 'card')
-        .fold(0.0, (sum, row) => sum + asDouble(row['price']));
-    final debt = tickets
-        .where((row) => row['payment_method'] == 'debt')
-        .fold(0.0, (sum, row) => sum + asDouble(row['price']));
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.text('daily_closing')),
-        content: Text(
-          context.l10n
-              .text('daily_close_summary')
-              .replaceAll('{count}', '${tickets.length}')
-              .replaceAll('{revenue}', money(revenue))
-              .replaceAll('{cash}', money(cash))
-              .replaceAll('{card}', money(card))
-              .replaceAll('{debt}', money(debt)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.l10n.text('cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.l10n.text('close_day')),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+    if (_isClosing) return;
+    setState(() => _isClosing = true);
     try {
-      await widget.client.from('daily_closings').insert({
+      final now = DateTime.now();
+      final alreadyClosed = await _hasClosingFor(now);
+      if (!mounted) return;
+      if (alreadyClosed) {
+        _showClosingExists();
+        return;
+      }
+      final cash = tickets
+          .where((row) => row['payment_method'] == 'cash')
+          .fold(0.0, (sum, row) => sum + asDouble(row['price']));
+      final card = tickets
+          .where((row) => row['payment_method'] == 'card')
+          .fold(0.0, (sum, row) => sum + asDouble(row['price']));
+      final debt = tickets
+          .where((row) => row['payment_method'] == 'debt')
+          .fold(0.0, (sum, row) => sum + asDouble(row['price']));
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(context.l10n.text('daily_closing')),
+          content: Text(
+            context.l10n
+                .text('daily_close_summary')
+                .replaceAll('{count}', '${tickets.length}')
+                .replaceAll('{revenue}', money(revenue))
+                .replaceAll('{cash}', money(cash))
+                .replaceAll('{card}', money(card))
+                .replaceAll('{debt}', money(debt)),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.l10n.text('cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.l10n.text('close_day')),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      if (await _hasClosingFor(now)) {
+        _showClosingExists();
+        return;
+      }
+      final closing = <String, dynamic>{
         'wash_id': widget.wash['id'],
-        'closed_at': DateTime.now().toUtc().toIso8601String(),
+        'closed_at': now.toUtc().toIso8601String(),
         'total_revenue': revenue,
         'total_cars': tickets.length,
         'cash_total': cash,
         'card_total': card,
         'debt_total': debt,
-      });
+      };
+      if (_closingDayColumnAvailable == true) {
+        closing['closing_day'] = _closingDay(now);
+      }
+      await widget.client.from('daily_closings').insert(closing);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.l10n.text('daily_closing_saved'))),
@@ -2497,6 +2539,12 @@ class _CashReportsTabState extends State<_CashReportsTab> {
       }
     } catch (error) {
       if (mounted) {
+        if (error is PostgrestException &&
+            error.code == '23505' &&
+            error.message.contains('daily_closings_one_per_wash_day')) {
+          _showClosingExists();
+          return;
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -2507,6 +2555,51 @@ class _CashReportsTabState extends State<_CashReportsTab> {
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => _isClosing = false);
+    }
+  }
+
+  Future<bool> _hasClosingFor(DateTime date) async {
+    if (_closingDayColumnAvailable != false) {
+      try {
+        final existingByDay = await widget.client
+            .from('daily_closings')
+            .select('closing_day')
+            .eq('wash_id', widget.wash['id'])
+            .eq('closing_day', _closingDay(date))
+            .limit(1)
+            .maybeSingle();
+        _closingDayColumnAvailable = true;
+        if (existingByDay != null) return true;
+      } on PostgrestException catch (error) {
+        if (error.code != '42703' && error.code != 'PGRST204') rethrow;
+        _closingDayColumnAvailable = false;
+      }
+    }
+    final start = DateTime(date.year, date.month, date.day);
+    final end = DateTime(date.year, date.month, date.day + 1);
+    final existing = await widget.client
+        .from('daily_closings')
+        .select('closed_at')
+        .eq('wash_id', widget.wash['id'])
+        .gte('closed_at', start.toUtc().toIso8601String())
+        .lt('closed_at', end.toUtc().toIso8601String())
+        .limit(1)
+        .maybeSingle();
+    return existing != null;
+  }
+
+  String _closingDay(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+
+  void _showClosingExists() {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.text('daily_closing_exists'))),
+      );
     }
   }
 
