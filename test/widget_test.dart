@@ -3,16 +3,96 @@ import 'dart:ui' show Size;
 import 'package:beniyika/app_language.dart';
 import 'package:beniyika/app_localizations.dart';
 import 'package:beniyika/main.dart';
+import 'package:beniyika/owner_dashboard.dart' show CashReportSummary;
 import 'package:flutter/widgets.dart'
     show Directionality, Locale, TextDirection;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test(
+    'cash report summary includes debt and uses an exclusive date range',
+    () {
+      final summary = CashReportSummary.fromRows(
+        start: DateTime(2026, 6, 12),
+        end: DateTime(2026, 6, 13),
+        tickets: [
+          {
+            'completed_at': DateTime(2026, 6, 12).toIso8601String(),
+            'price': 60,
+            'payment_method': 'cash',
+          },
+          {
+            'completed_at': DateTime(2026, 6, 12, 12).toIso8601String(),
+            'price': 20,
+            'payment_method': 'card',
+          },
+          {
+            'completed_at': DateTime(2026, 6, 12, 18).toIso8601String(),
+            'price': 70,
+            'payment_method': 'debt',
+          },
+          {
+            'completed_at': DateTime(2026, 6, 13).toIso8601String(),
+            'price': 900,
+            'payment_method': 'cash',
+          },
+        ],
+        expenses: [
+          {
+            'created_at': DateTime(2026, 6, 12, 23).toIso8601String(),
+            'amount': 100,
+          },
+          {
+            'created_at': DateTime(2026, 6, 13).toIso8601String(),
+            'amount': 900,
+          },
+        ],
+      );
+
+      expect(summary.sales, 150);
+      expect(summary.cash, 60);
+      expect(summary.card, 20);
+      expect(summary.collected, 80);
+      expect(summary.unpaidDebt, 70);
+      expect(summary.expenses, 100);
+      expect(summary.net, -20);
+      expect(summary.carsCount, 3);
+    },
+  );
+
+  test('cash report labels are translated for all supported locales', () {
+    const keys = [
+      'today',
+      'this_month',
+      'cars_count',
+      'total_sales',
+      'collected',
+      'unpaid_debt',
+      'total_expenses',
+      'net',
+    ];
+    const english = AppLocalizations(Locale('en'));
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      final localizations = AppLocalizations(locale);
+      for (final key in keys) {
+        final label = localizations.text(key);
+        expect(label, isNotEmpty, reason: '$key is missing for $locale');
+        if (locale.languageCode != 'en') {
+          expect(
+            label,
+            isNot(english.text(key)),
+            reason: '$key is not translated for $locale',
+          );
+        }
+      }
+    }
+  });
+
   test('past appointment message is translated for every supported locale', () {
-    final englishMessage = const AppLocalizations(
-      Locale('en'),
-    ).text('appointment_time_past');
+    final englishMessage = const AppLocalizations(Locale('en'))
+        .text('appointment_time_past');
 
     for (final locale in AppLocalizations.supportedLocales) {
       final message = AppLocalizations(locale).text('appointment_time_past');

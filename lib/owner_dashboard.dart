@@ -2087,6 +2087,86 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
   );
 }
 
+DateTime _reportDayStart(DateTime date) =>
+    DateTime(date.year, date.month, date.day);
+
+DateTime _reportMonthStart(DateTime date) => DateTime(date.year, date.month);
+
+DateTime _nextReportDay(DateTime start) =>
+    DateTime(start.year, start.month, start.day + 1);
+
+DateTime _nextReportMonth(DateTime start) =>
+    DateTime(start.year, start.month + 1);
+
+class CashReportSummary {
+  const CashReportSummary({
+    required this.sales,
+    required this.cash,
+    required this.card,
+    required this.collected,
+    required this.unpaidDebt,
+    required this.expenses,
+    required this.carsCount,
+  });
+
+  final double sales;
+  final double cash;
+  final double card;
+  final double collected;
+  final double unpaidDebt;
+  final double expenses;
+  final int carsCount;
+
+  double get net => collected - expenses;
+
+  factory CashReportSummary.fromRows({
+    required List<Map<String, dynamic>> tickets,
+    required List<Map<String, dynamic>> expenses,
+    required DateTime start,
+    required DateTime end,
+  }) {
+    bool inRange(Object? value) {
+      final date = dateTime(value);
+      return date != null && !date.isBefore(start) && date.isBefore(end);
+    }
+
+    final periodTickets = tickets.where(
+      (row) => inRange(row['completed_at'] ?? row['created_at']),
+    );
+    var sales = 0.0;
+    var cash = 0.0;
+    var card = 0.0;
+    var unpaidDebt = 0.0;
+    var carsCount = 0;
+    for (final ticket in periodTickets) {
+      final price = asDouble(ticket['price']);
+      sales += price;
+      carsCount++;
+      switch (ticket['payment_method']) {
+        case 'cash':
+          cash += price;
+        case 'card':
+          card += price;
+        case 'debt':
+          unpaidDebt += price;
+      }
+    }
+
+    final totalExpenses = expenses
+        .where((row) => inRange(row['created_at']))
+        .fold(0.0, (sum, row) => sum + asDouble(row['amount']));
+    return CashReportSummary(
+      sales: sales,
+      cash: cash,
+      card: card,
+      collected: cash + card,
+      unpaidDebt: unpaidDebt,
+      expenses: totalExpenses,
+      carsCount: carsCount,
+    );
+  }
+}
+
 class _CashReportsTab extends StatefulWidget {
   const _CashReportsTab({required this.client, required this.wash});
 
@@ -2193,87 +2273,78 @@ class _CashReportsTabState extends State<_CashReportsTab> {
       if (!snapshot.hasData) {
         return const Center(child: CircularProgressIndicator());
       }
-      final rows = snapshot.data!;
-      final now = DateTime.now();
-      final today = rows.where((row) {
-        final date = dateTime(row['completed_at'] ?? row['created_at']);
-        return date != null &&
-            date.year == now.year &&
-            date.month == now.month &&
-            date.day == now.day;
-      }).toList();
-      final month = rows.where((row) {
-        final date = dateTime(row['completed_at'] ?? row['created_at']);
-        return date != null && date.year == now.year && date.month == now.month;
-      }).toList();
-      double sum(List<Map<String, dynamic>> items) =>
-          items.fold(0, (total, row) => total + asDouble(row['price']));
-      final todayByPayment = <String, double>{};
-      for (final row in today) {
-        final method = row['payment_method']?.toString() ?? 'unknown';
-        todayByPayment.update(
-          method,
-          (value) => value + asDouble(row['price']),
-          ifAbsent: () => asDouble(row['price']),
-        );
-      }
-      return RefreshIndicator(
-        onRefresh: _refresh,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                _statCard(
-                  context.l10n.text('today'),
-                  money(sum(today)),
-                  context.l10n
-                      .text('cars_count')
-                      .replaceAll('{count}', '${today.length}'),
-                ),
-                _statCard(
-                  context.l10n.text('this_month'),
-                  money(sum(month)),
-                  context.l10n
-                      .text('cars_count')
-                      .replaceAll('{count}', '${month.length}'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            for (final entry in todayByPayment.entries)
-              ListTile(
-                dense: true,
-                title: Text(entry.key.toUpperCase()),
-                trailing: Text(money(entry.value)),
-              ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _isClosing ? null : () => _closeDay(today, sum(today)),
-              icon: const Icon(Icons.lock_clock),
-              label: Text(context.l10n.text('daily_closing')),
-            ),
-            const SizedBox(height: 14),
-            for (final ticket in rows)
-              ListTile(
-                leading: const Icon(Icons.local_car_wash_outlined),
-                title: Text(
-                  '${ticket['plate_number'] ?? '—'} · '
-                  '${ticket['service_name'] ?? context.l10n.text('wash')}',
-                ),
-                subtitle: Text(
-                  '${shortDate(ticket['completed_at'] ?? ticket['created_at'])} · '
-                  '${ticket['payment_method'] ?? '—'}',
-                ),
-                trailing: Text(money(ticket['price'])),
-              ),
-          ],
-        ),
+      return FutureBuilder<List<Map<String, dynamic>>>(
+        future: _expenses,
+        builder: (context, expenseSnapshot) {
+          if (expenseSnapshot.hasError) {
+            return _dataError(expenseSnapshot.error!, _refresh);
+          }
+          if (!expenseSnapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return _washedCarsContent(
+            context,
+            snapshot.data!,
+            expenseSnapshot.data!,
+          );
+        },
       );
     },
   );
+
+  Widget _washedCarsContent(
+    BuildContext context,
+    List<Map<String, dynamic>> rows,
+    List<Map<String, dynamic>> expenses,
+  ) {
+    final now = DateTime.now();
+    final todayStart = _reportDayStart(now);
+    final todayEnd = _nextReportDay(todayStart);
+    final monthStart = _reportMonthStart(now);
+    final monthEnd = _nextReportMonth(monthStart);
+    final today = CashReportSummary.fromRows(
+      tickets: rows,
+      expenses: expenses,
+      start: todayStart,
+      end: todayEnd,
+    );
+    final month = CashReportSummary.fromRows(
+      tickets: rows,
+      expenses: expenses,
+      start: monthStart,
+      end: monthEnd,
+    );
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _summaryCard(context, context.l10n.text('today'), today),
+          _summaryCard(context, context.l10n.text('this_month'), month),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _isClosing ? null : () => _closeDay(rows),
+            icon: const Icon(Icons.lock_clock),
+            label: Text(context.l10n.text('daily_closing')),
+          ),
+          const SizedBox(height: 14),
+          for (final ticket in rows)
+            ListTile(
+              leading: const Icon(Icons.local_car_wash_outlined),
+              title: Text(
+                '${ticket['plate_number'] ?? '—'} · '
+                '${ticket['service_name'] ?? context.l10n.text('wash')}',
+              ),
+              subtitle: Text(
+                '${shortDate(ticket['completed_at'] ?? ticket['created_at'])} · '
+                '${ticket['payment_method'] ?? '—'}',
+              ),
+              trailing: Text(money(ticket['price'])),
+            ),
+        ],
+      ),
+    );
+  }
 
   Widget _expensesView() => FutureBuilder<List<Map<String, dynamic>>>(
     future: _expenses,
@@ -2377,8 +2448,12 @@ class _CashReportsTabState extends State<_CashReportsTab> {
     },
   );
 
-  Widget _statCard(String title, String value, String detail) => SizedBox(
-    width: 210,
+  Widget _summaryCard(
+    BuildContext context,
+    String title,
+    CashReportSummary summary,
+  ) => SizedBox(
+    width: double.infinity,
     child: Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -2386,15 +2461,55 @@ class _CashReportsTabState extends State<_CashReportsTab> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(title, style: const TextStyle(color: Colors.black54)),
-            const SizedBox(height: 8),
             Text(
-              value,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+              context.l10n
+                  .text('cars_count')
+                  .replaceAll('{count}', '${summary.carsCount}'),
             ),
-            Text(detail),
+            const Divider(),
+            ..._summaryRows(context, summary),
           ],
         ),
       ),
+    ),
+  );
+
+  List<Widget> _summaryRows(BuildContext context, CashReportSummary summary) =>
+      [
+        _summaryLine(context, 'total_sales', summary.sales),
+        _summaryLine(context, 'collected', summary.collected),
+        _summaryLine(context, 'unpaid_debt', summary.unpaidDebt),
+        _summaryLine(context, 'total_expenses', summary.expenses),
+        _summaryLine(context, 'net', summary.net, emphasize: true),
+      ];
+
+  Widget _summaryLine(
+    BuildContext context,
+    String label,
+    double value, {
+    bool emphasize = false,
+  }) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            context.l10n.text(label),
+            style: TextStyle(
+              fontWeight: emphasize ? FontWeight.w700 : FontWeight.normal,
+            ),
+          ),
+        ),
+        Text(
+          money(value),
+          style: TextStyle(
+            color: emphasize && value < 0
+                ? Theme.of(context).colorScheme.error
+                : null,
+            fontWeight: emphasize ? FontWeight.w700 : FontWeight.normal,
+          ),
+        ),
+      ],
     ),
   );
 
@@ -2466,10 +2581,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
     amount.dispose();
   }
 
-  Future<void> _closeDay(
-    List<Map<String, dynamic>> tickets,
-    double revenue,
-  ) async {
+  Future<void> _closeDay(List<Map<String, dynamic>> tickets) async {
     if (_isClosing) return;
     setState(() => _isClosing = true);
     try {
@@ -2480,27 +2592,38 @@ class _CashReportsTabState extends State<_CashReportsTab> {
         _showClosingExists();
         return;
       }
-      final cash = tickets
-          .where((row) => row['payment_method'] == 'cash')
-          .fold(0.0, (sum, row) => sum + asDouble(row['price']));
-      final card = tickets
-          .where((row) => row['payment_method'] == 'card')
-          .fold(0.0, (sum, row) => sum + asDouble(row['price']));
-      final debt = tickets
-          .where((row) => row['payment_method'] == 'debt')
-          .fold(0.0, (sum, row) => sum + asDouble(row['price']));
+      final dayStart = _reportDayStart(now);
+      final dayEnd = _nextReportDay(dayStart);
+      final expenses = await widget.client
+          .from('expenses')
+          .select('amount,created_at')
+          .eq('wash_id', widget.wash['id'])
+          .gte('created_at', dayStart.toUtc().toIso8601String())
+          .lt('created_at', dayEnd.toUtc().toIso8601String())
+          .timeout(_initialRequestTimeout);
+      final summary = CashReportSummary.fromRows(
+        tickets: tickets,
+        expenses: expenses,
+        start: dayStart,
+        end: dayEnd,
+      );
+      if (!mounted) return;
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text(context.l10n.text('daily_closing')),
-          content: Text(
-            context.l10n
-                .text('daily_close_summary')
-                .replaceAll('{count}', '${tickets.length}')
-                .replaceAll('{revenue}', money(revenue))
-                .replaceAll('{cash}', money(cash))
-                .replaceAll('{card}', money(card))
-                .replaceAll('{debt}', money(debt)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.l10n
+                    .text('cars_count')
+                    .replaceAll('{count}', '${summary.carsCount}'),
+              ),
+              const Divider(),
+              ..._summaryRows(context, summary),
+            ],
           ),
           actions: [
             TextButton(
@@ -2519,27 +2642,14 @@ class _CashReportsTabState extends State<_CashReportsTab> {
         _showClosingExists();
         return;
       }
-      final dayStart = DateTime(now.year, now.month, now.day);
-      final dayEnd = DateTime(now.year, now.month, now.day + 1);
-      final expenses = await widget.client
-          .from('expenses')
-          .select('amount')
-          .eq('wash_id', widget.wash['id'])
-          .gte('created_at', dayStart.toUtc().toIso8601String())
-          .lt('created_at', dayEnd.toUtc().toIso8601String())
-          .timeout(_initialRequestTimeout);
-      final totalExpenses = expenses.fold(
-        0.0,
-        (sum, expense) => sum + asDouble(expense['amount']),
-      );
       final closing = <String, dynamic>{
         'wash_id': widget.wash['id'],
         'closed_at': now.toUtc().toIso8601String(),
-        'total_cash': cash,
-        'total_card': card,
-        'total_debt': debt,
-        'total_expenses': totalExpenses,
-        'cars_count': tickets.length,
+        'total_cash': summary.cash,
+        'total_card': summary.card,
+        'total_debt': summary.unpaidDebt,
+        'total_expenses': summary.expenses,
+        'cars_count': summary.carsCount,
       };
       if (_closingDayColumnAvailable == true) {
         closing['closing_day'] = _closingDay(now);
@@ -2590,8 +2700,8 @@ class _CashReportsTabState extends State<_CashReportsTab> {
         _closingDayColumnAvailable = false;
       }
     }
-    final start = DateTime(date.year, date.month, date.day);
-    final end = DateTime(date.year, date.month, date.day + 1);
+    final start = _reportDayStart(date);
+    final end = _nextReportDay(start);
     final existing = await widget.client
         .from('daily_closings')
         .select('closed_at')
