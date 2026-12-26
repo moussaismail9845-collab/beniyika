@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,7 +10,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_localizations.dart';
 import 'app_language.dart';
+import 'browser_connectivity.dart';
 import 'dashboard_common.dart';
+import 'owner_offline_store.dart';
 
 const _initialRequestTimeout = Duration(seconds: 20);
 const _locationRequestTimeout = Duration(seconds: 15);
@@ -53,18 +57,41 @@ class OwnerDashboard extends StatefulWidget {
   State<OwnerDashboard> createState() => _OwnerDashboardState();
 }
 
-class _OwnerDashboardState extends State<OwnerDashboard> {
+class _OwnerDashboardState extends State<OwnerDashboard>
+    with WidgetsBindingObserver {
+  final _offlineStore = OwnerOfflineStore();
   late Future<Map<String, dynamic>?> _washFuture;
+  late final StreamSubscription<bool> _networkSubscription;
   Timer? _clock;
   int _tab = 0;
   List<Map<String, dynamic>>? _previousTickets;
   String? _ticketsStreamWashId;
   Stream<List<Map<String, dynamic>>>? _ticketsStream;
+  OwnerOfflineSnapshot? _offlineSnapshot;
+  List<OwnerOfflineAction> _offlineActions = [];
+  bool _offlineActionsLoaded = false;
+  bool _isOnline = browserIsOnline;
+  bool _offlineMode = false;
+  bool _isSyncing = false;
+  String? _offlineError;
+  String? _lastCachedTickets;
+  Future<void> _queueWrite = Future<void>.value();
 
   @override
   void initState() {
     super.initState();
-    _washFuture = _loadWash();
+    WidgetsBinding.instance.addObserver(this);
+    _networkSubscription = browserOnlineChanges.listen(
+      _handleNetworkChange,
+      onError: (Object error, StackTrace stackTrace) {
+        debugPrint('Browser connectivity listener failed: $error');
+        debugPrintStack(stackTrace: stackTrace);
+        if (mounted) {
+          setState(() => _offlineError = error.toString());
+        }
+      },
+    );
+    _washFuture = _initializeOwner();
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -72,11 +99,58 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_networkSubscription.cancel());
     _clock?.cancel();
     super.dispose();
   }
 
-  Future<Map<String, dynamic>?> _loadWash() {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _handleNetworkChange(browserIsOnline, force: true);
+    }
+  }
+
+  Future<Map<String, dynamic>?> _initializeOwner() async {
+    if (!widget.isStaff && kIsWeb) {
+      final verifiedWashId = await _offlineStore.loadVerifiedWashId(
+        widget.user.id,
+      );
+      if (verifiedWashId != null) {
+        _offlineActions = await _offlineStore.loadActions(
+          widget.user.id,
+          verifiedWashId,
+        );
+      }
+      try {
+        _offlineSnapshot = await _offlineStore.loadVerifiedSnapshot(
+          widget.user.id,
+        );
+      } catch (error, stackTrace) {
+        debugPrint('Could not read cached owner data: $error');
+        debugPrintStack(stackTrace: stackTrace);
+        if (!_isOnline) {
+          throw _OfflineAccessUnavailable(_offlineActions.length);
+        }
+      }
+      _offlineActionsLoaded = true;
+      if (!_isOnline) {
+        final cached = _offlineSnapshot;
+        if (cached == null) {
+          throw _OfflineAccessUnavailable(_offlineActions.length);
+        }
+        _offlineMode = true;
+        return cached.wash;
+      }
+    } else {
+      _offlineActionsLoaded = true;
+    }
+
+    return _loadWashOrCache();
+  }
+
+  Future<Map<String, dynamic>?> _fetchWash() {
     final query = widget.client.from('washes').select();
     if (widget.isStaff) {
       final washId = widget.staffWashId;
@@ -93,7 +167,149 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   Future<void> _refreshWash() async {
-    setState(() => _washFuture = _loadWash());
+    setState(() => _washFuture = _loadWashOrCache());
+  }
+
+  Future<Map<String, dynamic>?> _loadWashOrCache() async {
+    try {
+      final wash = await _fetchWash();
+      if (wash != null && !widget.isStaff && kIsWeb) {
+        final previous = _offlineSnapshot;
+        final sameWash = previous?.washId == wash['id']?.toString();
+        final snapshot = OwnerOfflineSnapshot(
+          wash: wash,
+          tickets: sameWash ? previous!.tickets : const [],
+          vehicles: sameWash ? previous!.vehicles : const [],
+          services: sameWash ? previous!.services : const [],
+          cachedAt: DateTime.now(),
+        );
+        _offlineSnapshot = snapshot;
+        try {
+          await _offlineStore.saveVerifiedSnapshot(widget.user.id, snapshot);
+          _offlineActions = await _offlineStore.loadActions(
+            widget.user.id,
+            snapshot.washId,
+          );
+          _offlineActionsLoaded = true;
+          _offlineError = null;
+          await _cacheOwnerCatalog(snapshot);
+        } catch (error, stackTrace) {
+          debugPrint('Could not persist owner offline data: $error');
+          debugPrintStack(stackTrace: stackTrace);
+          _offlineError = error.toString();
+        }
+      }
+      _offlineMode = false;
+      if (_offlineActions.every((action) => action.lastError == null)) {
+        _offlineError = null;
+      }
+      if (_offlineActions.isNotEmpty) unawaited(_syncOfflineActions());
+      return wash;
+    } catch (error) {
+      final cached = _offlineSnapshot;
+      if (!widget.isStaff &&
+          kIsWeb &&
+          cached != null &&
+          _isConnectivityFailure(error)) {
+        _offlineMode = true;
+        _isOnline = false;
+        _offlineError = error.toString();
+        return cached.wash;
+      }
+      rethrow;
+    }
+  }
+
+  void _handleNetworkChange(bool online, {bool force = false}) {
+    if (!mounted || !kIsWeb || (!force && _isOnline == online)) return;
+    setState(() {
+      _isOnline = online;
+      if (!online && _offlineSnapshot != null && !widget.isStaff) {
+        _offlineMode = true;
+      }
+    });
+    if (!online) return;
+    unawaited(_resumeOnline());
+  }
+
+  Future<void> _resumeOnline() async {
+    if (!widget.isStaff) await _syncOfflineActions();
+    if (!mounted || !_isOnline) return;
+    setState(() {
+      _offlineMode = false;
+      _ticketsStream = null;
+      _ticketsStreamWashId = null;
+      _previousTickets = null;
+      _lastCachedTickets = null;
+      _washFuture = _loadWashOrCache();
+    });
+  }
+
+  Future<void> _cacheTickets(List<Map<String, dynamic>> tickets) async {
+    final snapshot = _offlineSnapshot;
+    if (snapshot == null || widget.isStaff || !kIsWeb) return;
+    final signature = jsonEncode(tickets);
+    if (signature == _lastCachedTickets) return;
+    final updated = snapshot.copyWith(tickets: tickets);
+    _offlineSnapshot = updated;
+    try {
+      await _offlineStore.saveVerifiedSnapshot(widget.user.id, updated);
+      _lastCachedTickets = signature;
+    } catch (error, stackTrace) {
+      debugPrint('Could not cache owner tickets: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (mounted) setState(() => _offlineError = error.toString());
+    }
+  }
+
+  Future<void> _cacheSyncedTicket(Map<String, dynamic> ticket) async {
+    final snapshot = _offlineSnapshot;
+    if (snapshot == null) return;
+    final ticketId = ticket['id']?.toString();
+    if (ticketId == null || ticketId.isEmpty) {
+      throw const FormatException('Synced ticket did not contain an ID.');
+    }
+    final tickets = [
+      for (final row in snapshot.tickets)
+        if (row['id']?.toString() != ticketId) row,
+      ticket,
+    ];
+    final updated = snapshot.copyWith(tickets: tickets);
+    await _offlineStore.saveVerifiedSnapshot(widget.user.id, updated);
+    _offlineSnapshot = updated;
+  }
+
+  Future<void> _cacheOwnerCatalog(OwnerOfflineSnapshot snapshot) async {
+    final results = await Future.wait([
+      widget.client
+          .from('vehicles')
+          .select()
+          .eq('wash_id', snapshot.washId)
+          .timeout(_initialRequestTimeout),
+      widget.client
+          .from('wash_services')
+          .select()
+          .eq('wash_id', snapshot.washId)
+          .timeout(_initialRequestTimeout),
+    ]);
+    final updated = snapshot.copyWith(
+      vehicles: (results[0] as List).cast<Map<String, dynamic>>(),
+      services: (results[1] as List).cast<Map<String, dynamic>>(),
+    );
+    _offlineSnapshot = updated;
+    await _offlineStore.saveVerifiedSnapshot(widget.user.id, updated);
+  }
+
+  bool _isConnectivityFailure(Object error) {
+    if (!kIsWeb || !browserIsOnline) return true;
+    if (error is TimeoutException) return true;
+    final message = error.toString().toLowerCase();
+    return message.contains('failed to fetch') ||
+        message.contains('networkerror') ||
+        message.contains('xmlhttprequest') ||
+        message.contains('socketexception') ||
+        message.contains('connection refused') ||
+        message.contains('connection reset');
   }
 
   Stream<List<Map<String, dynamic>>> _createTicketsStream(String washId) =>
@@ -125,8 +341,19 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       future: _washFuture,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
+          final error = snapshot.error;
+          final message = switch (error) {
+            final _OfflineAccessUnavailable unavailable
+                when unavailable.pendingCount > 0 =>
+              '${context.l10n.text('offline_unavailable')}\n'
+                  '${context.l10n.text('offline_sync_pending').replaceAll('{count}', '${unavailable.pendingCount}')}.',
+            _OfflineAccessUnavailable() => context.l10n.text(
+              'offline_unavailable',
+            ),
+            _ => error!,
+          };
           return _OwnerError(
-            error: snapshot.error!,
+            error: message,
             onRetry: _refreshWash,
             client: widget.client,
           );
@@ -164,10 +391,20 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   Widget _buildDashboard(Map<String, dynamic> wash) {
     final washId = wash['id'].toString();
     return StreamBuilder<List<Map<String, dynamic>>>(
-      stream: _ticketsStreamFor(washId),
+      stream: _offlineMode ? null : _ticketsStreamFor(washId),
+      initialData: _offlineSnapshot?.tickets,
       builder: (context, snapshot) {
-        final tickets = snapshot.data ?? const <Map<String, dynamic>>[];
-        if (snapshot.hasData) _observeNotifications(tickets);
+        final serverTickets = _offlineMode
+            ? _offlineSnapshot?.tickets ?? snapshot.data ?? const []
+            : snapshot.data ?? _offlineSnapshot?.tickets ?? const [];
+        if (snapshot.hasData &&
+            !snapshot.hasError &&
+            snapshot.connectionState == ConnectionState.active &&
+            !_offlineMode) {
+          _observeNotifications(serverTickets);
+          unawaited(_cacheTickets(serverTickets));
+        }
+        final tickets = _withOfflineActions(serverTickets);
         final unreadCount = tickets
             .where(
               (ticket) =>
@@ -213,33 +450,46 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
               ),
             ],
           ),
-          body: snapshot.hasError
-              ? _OwnerError(
-                  error: snapshot.error!,
-                  onRetry: () => _retryTickets(washId),
-                  client: widget.client,
-                )
-              : IndexedStack(
-                  index: _tab,
-                  children: [
-                    _ActiveBoard(
-                      wash: wash,
-                      tickets: tickets,
-                      client: widget.client,
-                      onAdd: () => _addTicket(wash),
-                      onChangeStatus: _advance,
-                    ),
-                    _AppointmentsTab(
-                      wash: wash,
-                      tickets: tickets,
-                      onChangeStatus: _advance,
-                    ),
-                    _CashReportsTab(client: widget.client, wash: wash),
-                  ],
-                ),
+          body: Column(
+            children: [
+              _offlineStatusBanner(
+                context,
+                streamError: snapshot.hasError ? snapshot.error : null,
+              ),
+              Expanded(
+                child: snapshot.hasError && _offlineSnapshot == null
+                    ? _OwnerError(
+                        error: snapshot.error!,
+                        onRetry: () => _retryTickets(washId),
+                        client: widget.client,
+                      )
+                    : IndexedStack(
+                        index: _tab,
+                        children: [
+                          _ActiveBoard(
+                            wash: wash,
+                            tickets: tickets,
+                            client: widget.client,
+                            offlineMode: _offlineMode,
+                            cachedVehicles:
+                                _offlineSnapshot?.vehicles ?? const [],
+                            onAdd: () => _addTicket(wash, tickets),
+                            onChangeStatus: _advance,
+                          ),
+                          _AppointmentsTab(
+                            wash: wash,
+                            tickets: tickets,
+                            onChangeStatus: _advance,
+                          ),
+                          _CashReportsTab(client: widget.client, wash: wash),
+                        ],
+                      ),
+              ),
+            ],
+          ),
           floatingActionButton: _tab == 0
               ? FloatingActionButton.extended(
-                  onPressed: () => _addTicket(wash),
+                  onPressed: () => _addTicket(wash, tickets),
                   icon: const Icon(Icons.add),
                   label: Text('+ ${context.l10n.text('add_vehicle')}'),
                 )
@@ -276,6 +526,415 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     );
   }
 
+  List<Map<String, dynamic>> _withOfflineActions(
+    List<Map<String, dynamic>> tickets,
+  ) {
+    final projected = {
+      for (final ticket in tickets) ticket['id'].toString(): ticket,
+    };
+    for (final action in _offlineActions) {
+      if (action.isCreate) {
+        final localTicket = Map<String, dynamic>.from(action.payload)
+          ..putIfAbsent('created_at', () => action.createdAt.toIso8601String())
+          ..['_offlineSyncPending'] = true
+          ..['_offlineSyncBlocked'] = action.blocked;
+        projected[action.ticketId] = localTicket;
+        continue;
+      }
+      final ticket = projected[action.ticketId];
+      if (ticket == null) continue;
+      projected[action.ticketId] = {
+        ...ticket,
+        if (action.toStatus != null) 'status': action.toStatus,
+        if (action.paymentMethod != null)
+          'payment_method': action.paymentMethod,
+        '_offlineSyncPending': true,
+        '_offlineSyncBlocked': action.blocked,
+      };
+    }
+    return projected.values.toList();
+  }
+
+  Widget _offlineStatusBanner(BuildContext context, {Object? streamError}) {
+    final blockedAction = _offlineActions
+        .where((action) => action.blocked)
+        .firstOrNull;
+    final pendingCount = _offlineActions.length;
+    if (!_offlineMode &&
+        pendingCount == 0 &&
+        _offlineError == null &&
+        streamError == null &&
+        !_isSyncing) {
+      return const SizedBox.shrink();
+    }
+    final color = blockedAction != null
+        ? const Color(0xFFFFE4E4)
+        : _offlineMode
+        ? const Color(0xFFFFF3CD)
+        : const Color(0xFFE7F1FF);
+    final title = blockedAction != null
+        ? context.l10n
+              .text('offline_sync_stopped')
+              .replaceAll('{plate}', _ticketPlate(blockedAction.ticketId))
+        : _offlineMode
+        ? context.l10n.text('offline_mode')
+        : pendingCount > 0
+        ? context.l10n
+              .text('offline_sync_pending')
+              .replaceAll('{count}', '$pendingCount')
+        : _offlineError != null
+        ? context.l10n.text('offline_storage_warning')
+        : context.l10n.text('offline_live_updates_paused');
+    final detail =
+        blockedAction?.lastError ?? _offlineError ?? streamError?.toString();
+    return Container(
+      width: double.infinity,
+      color: color,
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 8, 8),
+      child: Row(
+        children: [
+          Icon(
+            blockedAction != null
+                ? Icons.sync_problem
+                : _offlineMode
+                ? Icons.cloud_off
+                : Icons.cloud_sync,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                if (detail != null)
+                  Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis),
+                if (_offlineMode && _offlineSnapshot != null)
+                  Text(
+                    context.l10n
+                        .text('offline_data_saved_at')
+                        .replaceAll(
+                          '{time}',
+                          shortDate(_offlineSnapshot!.cachedAt),
+                        ),
+                  ),
+              ],
+            ),
+          ),
+          if (pendingCount > 0 && _isOnline && !_isSyncing)
+            TextButton(
+              onPressed: _retryOfflineActions,
+              child: Text(context.l10n.text('offline_retry_sync')),
+            ),
+          if (_isSyncing)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _ticketPlate(String ticketId) =>
+      _offlineActions
+          .where((action) => action.ticketId == ticketId && action.isCreate)
+          .map(
+            (action) => action.payload['plate_number']?.toString() ?? ticketId,
+          )
+          .firstOrNull ??
+      _offlineSnapshot?.tickets
+          .where((ticket) => ticket['id']?.toString() == ticketId)
+          .map((ticket) => ticket['plate_number']?.toString() ?? ticketId)
+          .firstOrNull ??
+      ticketId;
+
+  Future<void> _retryOfflineActions() async {
+    if (!_isOnline || !_offlineActionsLoaded) return;
+    try {
+      final updated = <OwnerOfflineAction>[];
+      for (final action in _offlineActions) {
+        if (action.blocked) {
+          final retryable = action.copyWith(blocked: false, clearError: true);
+          await _offlineStore.updateAction(
+            widget.user.id,
+            _offlineSnapshot!.washId,
+            retryable,
+          );
+          updated.add(retryable);
+        } else {
+          updated.add(action);
+        }
+      }
+      setState(() {
+        _offlineActions = updated;
+        _offlineError = null;
+      });
+      await _syncOfflineActions();
+    } catch (error, stackTrace) {
+      debugPrint('Could not retry owner offline actions: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (mounted) setState(() => _offlineError = error.toString());
+    }
+  }
+
+  Future<void> _syncOfflineActions() async {
+    final snapshot = _offlineSnapshot;
+    if (!kIsWeb ||
+        widget.isStaff ||
+        !_isOnline ||
+        !_offlineActionsLoaded ||
+        _isSyncing ||
+        snapshot == null) {
+      return;
+    }
+    _isSyncing = true;
+    var retryNewActions = false;
+    if (mounted) setState(() {});
+    try {
+      final actions = await _offlineStore.loadActions(
+        widget.user.id,
+        snapshot.washId,
+      );
+      if (mounted) setState(() => _offlineActions = actions);
+      for (final action in actions) {
+        if (action.blocked) {
+          _offlineError = action.lastError;
+          break;
+        }
+        try {
+          final syncedTicket = await _syncOfflineAction(action);
+          if (syncedTicket != null) await _cacheSyncedTicket(syncedTicket);
+          await _offlineStore.removeAction(
+            widget.user.id,
+            snapshot.washId,
+            action.id,
+          );
+          if (mounted) {
+            setState(() {
+              _offlineActions.removeWhere((row) => row.id == action.id);
+              _offlineError = null;
+            });
+          }
+        } catch (error, stackTrace) {
+          final isTransient = _isConnectivityFailure(error);
+          final failedAction = action.copyWith(
+            lastError: error.toString(),
+            blocked: !isTransient,
+          );
+          try {
+            await _offlineStore.updateAction(
+              widget.user.id,
+              snapshot.washId,
+              failedAction,
+            );
+          } catch (storageError, storageStackTrace) {
+            debugPrint('Could not persist sync failure: $storageError');
+            debugPrintStack(stackTrace: storageStackTrace);
+          }
+          debugPrint('Owner offline action ${action.id} failed: $error');
+          debugPrintStack(stackTrace: stackTrace);
+          if (mounted) {
+            setState(() {
+              _offlineActions = [
+                for (final row in _offlineActions)
+                  if (row.id == action.id) failedAction else row,
+              ];
+              _offlineError = error.toString();
+              if (isTransient) {
+                _isOnline = false;
+                _offlineMode = true;
+              }
+            });
+          }
+          break;
+        }
+      }
+      retryNewActions =
+          actions.every((action) => !action.blocked) &&
+          _offlineActions.any((action) => !action.blocked);
+    } catch (error, stackTrace) {
+      debugPrint('Could not load owner offline queue: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (mounted) setState(() => _offlineError = error.toString());
+    } finally {
+      _isSyncing = false;
+      if (mounted) setState(() {});
+      if (retryNewActions && _isOnline && _offlineActions.isNotEmpty) {
+        unawaited(Future<void>.delayed(Duration.zero, _syncOfflineActions));
+      }
+    }
+  }
+
+  Future<Map<String, dynamic>?> _syncOfflineAction(
+    OwnerOfflineAction action,
+  ) async {
+    if (action.isCreate) {
+      final saved = await widget.client
+          .from('wash_tickets')
+          .select()
+          .eq('id', action.ticketId)
+          .maybeSingle()
+          .timeout(_initialRequestTimeout);
+      if (saved != null) {
+        for (final entry in action.payload.entries) {
+          if (!_sameValue(saved[entry.key], entry.value)) {
+            throw _OfflineConflict(
+              'Ticket ${action.ticketId} already exists with different data.',
+            );
+          }
+        }
+        return saved;
+      }
+      final duplicate = await widget.client
+          .from('wash_tickets')
+          .select('id')
+          .eq('wash_id', action.payload['wash_id'])
+          .eq('plate_number', action.payload['plate_number'])
+          .inFilter('status', ['waiting', 'washing', 'ready'])
+          .neq('id', action.ticketId)
+          .limit(1)
+          .timeout(_initialRequestTimeout);
+      if (duplicate.isNotEmpty) {
+        throw _OfflineConflict(
+          'An active ticket already exists for ${action.payload['plate_number']}.',
+        );
+      }
+      await widget.client
+          .from('wash_tickets')
+          .insert(action.payload)
+          .timeout(_initialRequestTimeout);
+      return await widget.client
+          .from('wash_tickets')
+          .select()
+          .eq('id', action.ticketId)
+          .maybeSingle()
+          .timeout(_initialRequestTimeout);
+    }
+
+    final fromStatus = action.fromStatus;
+    final toStatus = action.toStatus;
+    if (fromStatus == null || toStatus == null) {
+      throw StateError('A queued stage action is incomplete.');
+    }
+    final current = await widget.client
+        .from('wash_tickets')
+        .select()
+        .eq('id', action.ticketId)
+        .maybeSingle()
+        .timeout(_initialRequestTimeout);
+    if (current == null) {
+      throw _OfflineConflict('Ticket ${action.ticketId} no longer exists.');
+    }
+    final currentStatus = current['status']?.toString();
+    final alreadyApplied =
+        currentStatus == toStatus &&
+        (action.paymentMethod == null ||
+            current['payment_method'] == action.paymentMethod);
+    if (alreadyApplied) return current;
+    if (currentStatus != fromStatus) {
+      throw _OfflineConflict(
+        'Ticket ${action.ticketId} changed from $fromStatus to '
+        '${currentStatus ?? 'unknown'} on the server.',
+      );
+    }
+    await widget.client
+        .rpc(
+          'advance_ticket_status',
+          params: {
+            'p_ticket_id': action.ticketId,
+            'p_new_status': toStatus,
+            'p_payment_method': action.paymentMethod,
+          },
+        )
+        .timeout(_initialRequestTimeout);
+    final updated = await widget.client
+        .from('wash_tickets')
+        .select()
+        .eq('id', action.ticketId)
+        .maybeSingle()
+        .timeout(_initialRequestTimeout);
+    if (updated?['status'] != toStatus ||
+        (action.paymentMethod != null &&
+            updated?['payment_method'] != action.paymentMethod)) {
+      throw _OfflineConflict(
+        'The server did not confirm stage $toStatus for ${action.ticketId}.',
+      );
+    }
+    return updated;
+  }
+
+  bool _sameValue(Object? actual, Object? expected) {
+    if (actual is num && expected is num) {
+      return actual.toDouble() == expected.toDouble();
+    }
+    return actual == expected;
+  }
+
+  Future<void> _enqueueOfflineAction(OwnerOfflineAction action) {
+    final snapshot = _offlineSnapshot;
+    if (!kIsWeb ||
+        widget.isStaff ||
+        snapshot == null ||
+        !_offlineActionsLoaded) {
+      throw StateError('Owner offline storage is not ready.');
+    }
+    final operation = _queueWrite.then((_) async {
+      final persistedActions = await _offlineStore.loadActions(
+        widget.user.id,
+        snapshot.washId,
+      );
+      final lastCreated = persistedActions.isEmpty
+          ? null
+          : persistedActions.last.createdAt;
+      final now = DateTime.now();
+      final orderedAt = lastCreated != null && !now.isAfter(lastCreated)
+          ? lastCreated.add(const Duration(microseconds: 1))
+          : now;
+      await _offlineStore.enqueue(
+        widget.user.id,
+        snapshot.washId,
+        action.copyWith(createdAt: orderedAt),
+      );
+      _offlineActions = await _offlineStore.loadActions(
+        widget.user.id,
+        snapshot.washId,
+      );
+    });
+    _queueWrite = operation.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        debugPrint('Could not persist owner offline action: $error');
+        debugPrintStack(stackTrace: stackTrace);
+      },
+    );
+    return operation.then((_) {
+      if (mounted) setState(() {});
+      if (_isOnline) unawaited(_syncOfflineActions());
+    });
+  }
+
+  Future<void> _queueNewTicket(Map<String, dynamic> payload) async {
+    final ticketId = payload['id']?.toString();
+    if (ticketId == null || ticketId.isEmpty) {
+      throw ArgumentError('A queued ticket requires a client-generated ID.');
+    }
+    await _enqueueOfflineAction(
+      OwnerOfflineAction(
+        id: createClientUuid(),
+        ticketId: ticketId,
+        createdAt: DateTime.now(),
+        type: 'create_ticket',
+        payload: payload,
+      ),
+    );
+  }
+
   void _observeNotifications(List<Map<String, dynamic>> tickets) {
     final previous = _previousTickets;
     _previousTickets = tickets
@@ -304,14 +963,37 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     String? paymentMethod,
   }) async {
     try {
-      await widget.client.rpc(
-        'advance_ticket_status',
-        params: {
-          'p_ticket_id': ticket['id'],
-          'p_new_status': nextStatus,
-          'p_payment_method': paymentMethod,
-        },
-      );
+      if (kIsWeb && !widget.isStaff) {
+        final ticketId = ticket['id']?.toString();
+        final currentStatus = ticket['status']?.toString();
+        if (ticketId == null ||
+            ticketId.isEmpty ||
+            currentStatus == null ||
+            currentStatus.isEmpty) {
+          throw StateError('Ticket ID or current stage is missing.');
+        }
+        await _enqueueOfflineAction(
+          OwnerOfflineAction(
+            id: createClientUuid(),
+            ticketId: ticketId,
+            createdAt: DateTime.now(),
+            type: 'advance_status',
+            payload: const {},
+            fromStatus: currentStatus,
+            toStatus: nextStatus,
+            paymentMethod: paymentMethod,
+          ),
+        );
+      } else {
+        await widget.client.rpc(
+          'advance_ticket_status',
+          params: {
+            'p_ticket_id': ticket['id'],
+            'p_new_status': nextStatus,
+            'p_payment_method': paymentMethod,
+          },
+        );
+      }
       if (mounted) Navigator.of(context).maybePop();
       return true;
     } catch (error) {
@@ -339,7 +1021,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     );
   }
 
-  Future<void> _addTicket(Map<String, dynamic> wash) async {
+  Future<void> _addTicket(
+    Map<String, dynamic> wash,
+    List<Map<String, dynamic>> tickets,
+  ) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -347,7 +1032,13 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       builder: (context) => AddVehicleSheet(
         client: widget.client,
         wash: wash,
-        onCreated: () => setState(() {}),
+        ownerId: widget.user.id,
+        cachedTickets: tickets,
+        cachedVehicles: _offlineSnapshot?.vehicles ?? const [],
+        offlineSnapshot: _offlineSnapshot,
+        offlineStore: _offlineStore,
+        offlineMode: _offlineMode,
+        onQueueTicket: _queueNewTicket,
       ),
     );
   }
@@ -636,6 +1327,8 @@ class _ActiveBoard extends StatelessWidget {
     required this.wash,
     required this.tickets,
     required this.client,
+    required this.offlineMode,
+    required this.cachedVehicles,
     required this.onAdd,
     required this.onChangeStatus,
   });
@@ -643,6 +1336,8 @@ class _ActiveBoard extends StatelessWidget {
   final Map<String, dynamic> wash;
   final List<Map<String, dynamic>> tickets;
   final SupabaseClient client;
+  final bool offlineMode;
+  final List<Map<String, dynamic>> cachedVehicles;
   final VoidCallback onAdd;
   final Future<bool> Function(
     Map<String, dynamic> ticket,
@@ -747,12 +1442,19 @@ class _ActiveBoard extends StatelessWidget {
     Map<String, dynamic> ticket,
   ) async {
     final status = ticket['status']?.toString() ?? '';
-    final vehicle = await client
-        .from('vehicles')
-        .select('loyalty_points,total_debt')
-        .eq('wash_id', wash['id'])
-        .eq('plate_number', ticket['plate_number'] ?? '')
-        .maybeSingle();
+    final Map<String, dynamic>? vehicle;
+    if (offlineMode) {
+      vehicle = cachedVehicles
+          .where((row) => row['plate_number'] == ticket['plate_number'])
+          .firstOrNull;
+    } else {
+      vehicle = await client
+          .from('vehicles')
+          .select()
+          .eq('wash_id', wash['id'])
+          .eq('plate_number', ticket['plate_number'] ?? '')
+          .maybeSingle();
+    }
     if (!context.mounted) return;
     final points = int.tryParse('${vehicle?['loyalty_points'] ?? 0}') ?? 0;
     final target = int.tryParse('${wash['loyalty_target'] ?? 0}') ?? 0;
@@ -956,6 +1658,29 @@ class _TicketCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontWeight: FontWeight.w900),
             ),
+            if (ticket['_offlineSyncPending'] == true)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Row(
+                  children: [
+                    Icon(
+                      ticket['_offlineSyncBlocked'] == true
+                          ? Icons.sync_problem
+                          : Icons.cloud_upload_outlined,
+                      size: 14,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      context.l10n.text(
+                        ticket['_offlineSyncBlocked'] == true
+                            ? 'offline_sync_stopped_short'
+                            : 'offline_sync_pending_short',
+                      ),
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
             Text(
               ticket['car_info']?.toString().trim().isNotEmpty == true
                   ? ticket['car_info'].toString()
@@ -1138,12 +1863,24 @@ class AddVehicleSheet extends StatefulWidget {
     super.key,
     required this.client,
     required this.wash,
-    required this.onCreated,
+    required this.ownerId,
+    required this.cachedTickets,
+    required this.cachedVehicles,
+    required this.offlineSnapshot,
+    required this.offlineStore,
+    required this.offlineMode,
+    required this.onQueueTicket,
   });
 
   final SupabaseClient client;
   final Map<String, dynamic> wash;
-  final VoidCallback onCreated;
+  final String ownerId;
+  final List<Map<String, dynamic>> cachedTickets;
+  final List<Map<String, dynamic>> cachedVehicles;
+  final OwnerOfflineSnapshot? offlineSnapshot;
+  final OwnerOfflineStore offlineStore;
+  final bool offlineMode;
+  final Future<void> Function(Map<String, dynamic> ticket) onQueueTicket;
 
   @override
   State<AddVehicleSheet> createState() => _AddVehicleSheetState();
@@ -1160,6 +1897,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
   final _notes = TextEditingController();
   final _plateFocus = FocusNode();
   List<Map<String, dynamic>> _services = [];
+  List<Map<String, dynamic>> _vehicles = [];
   List<String> _carOptions = [];
   String? _carSize;
   bool _loading = true;
@@ -1187,6 +1925,27 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
   }
 
   Future<void> _loadChoices() async {
+    if (widget.offlineMode || !browserIsOnline) {
+      final snapshot = widget.offlineSnapshot;
+      if (snapshot == null) {
+        if (mounted) {
+          setState(() => _loading = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.l10n.text('offline_unavailable'))),
+          );
+        }
+        return;
+      }
+      if (mounted) {
+        setState(() {
+          _services = snapshot.services;
+          _vehicles = snapshot.vehicles;
+          _carOptions = _vehicleBrands(snapshot.vehicles);
+          _loading = false;
+        });
+      }
+      return;
+    }
     try {
       final results = await Future.wait([
         widget.client
@@ -1196,21 +1955,37 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
             .timeout(_initialRequestTimeout),
         widget.client
             .from('vehicles')
-            .select('car_brand')
+            .select()
             .eq('wash_id', widget.wash['id'])
             .timeout(_initialRequestTimeout),
       ]);
+      final services = (results[0] as List).cast<Map<String, dynamic>>();
+      final vehicles = (results[1] as List).cast<Map<String, dynamic>>();
       if (!mounted) return;
       setState(() {
-        _services = (results[0] as List).cast<Map<String, dynamic>>();
-        _carOptions = (results[1] as List)
-            .map((row) => row['car_brand']?.toString().trim() ?? '')
-            .where((value) => value.isNotEmpty)
-            .toSet()
-            .toList();
+        _services = services;
+        _vehicles = vehicles;
+        _carOptions = _vehicleBrands(vehicles);
         _loading = false;
       });
+      final snapshot = widget.offlineSnapshot;
+      if (snapshot != null) {
+        await widget.offlineStore.saveVerifiedSnapshot(
+          widget.ownerId,
+          snapshot.copyWith(services: services, vehicles: vehicles),
+        );
+      }
     } catch (error) {
+      final snapshot = widget.offlineSnapshot;
+      if (_isConnectivityFailure(error) && snapshot != null && mounted) {
+        setState(() {
+          _services = snapshot.services;
+          _vehicles = snapshot.vehicles;
+          _carOptions = _vehicleBrands(snapshot.vehicles);
+          _loading = false;
+        });
+        return;
+      }
       if (mounted) {
         setState(() => _loading = false);
         ScaffoldMessenger.of(context)
@@ -1226,6 +2001,10 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
       text: plate,
       selection: TextSelection.collapsed(offset: plate.length),
     );
+    if (widget.offlineMode || !browserIsOnline) {
+      _applyLocalPlateLookup(plate);
+      return;
+    }
     try {
       final active = await widget.client
           .from('wash_tickets')
@@ -1251,12 +2030,56 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
         }
       });
     } catch (error) {
+      if (_isConnectivityFailure(error)) {
+        _applyLocalPlateLookup(plate);
+        return;
+      }
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
   }
+
+  void _applyLocalPlateLookup(String plate) {
+    final activeStatuses = {'waiting', 'washing', 'ready'};
+    final duplicate = widget.cachedTickets.any(
+      (ticket) =>
+          ticket['plate_number']?.toString().trim().toUpperCase() == plate &&
+          activeStatuses.contains(ticket['status']),
+    );
+    final vehicle = _vehicles
+        .where(
+          (row) =>
+              row['plate_number']?.toString().trim().toUpperCase() == plate,
+        )
+        .firstOrNull;
+    if (!mounted) return;
+    setState(() {
+      _duplicate = duplicate;
+      _returningVehicle = vehicle;
+      if (vehicle != null) {
+        _brandModel.text = vehicle['car_brand']?.toString() ?? '';
+        _customerName.text = vehicle['customer_name']?.toString() ?? '';
+        _customerPhone.text = vehicle['customer_phone']?.toString() ?? '';
+      }
+    });
+  }
+
+  bool _isConnectivityFailure(Object error) {
+    if (!browserIsOnline) return true;
+    if (error is TimeoutException) return true;
+    final message = error.toString().toLowerCase();
+    return message.contains('failed to fetch') ||
+        message.contains('networkerror') ||
+        message.contains('xmlhttprequest');
+  }
+
+  List<String> _vehicleBrands(List<Map<String, dynamic>> vehicles) => vehicles
+      .map((row) => row['car_brand']?.toString().trim() ?? '')
+      .where((value) => value.isNotEmpty)
+      .toSet()
+      .toList();
 
   void _selectService(String? name) {
     if (name == null) return;
@@ -1279,18 +2102,17 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
     setState(() => _saving = true);
     try {
       final plate = _plate.text.trim().toUpperCase();
-      final exists = await widget.client
-          .from('wash_tickets')
-          .select('id')
-          .eq('wash_id', widget.wash['id'])
-          .eq('plate_number', plate)
-          .inFilter('status', ['waiting', 'washing', 'ready'])
-          .limit(1);
-      if (exists.isNotEmpty) {
+      final localDuplicate = widget.cachedTickets.any(
+        (ticket) =>
+            ticket['plate_number']?.toString().trim().toUpperCase() == plate &&
+            const ['waiting', 'washing', 'ready'].contains(ticket['status']),
+      );
+      if (localDuplicate) {
         setState(() => _duplicate = true);
         throw StateError(l10n.text('plate_already_active'));
       }
-      await widget.client.from('wash_tickets').insert({
+      await widget.onQueueTicket({
+        'id': createClientUuid(),
         'wash_id': widget.wash['id'],
         'customer_id': null,
         'customer_name': _customerName.text.trim().isEmpty
@@ -1313,7 +2135,6 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
         'is_appointment': false,
       });
       if (!mounted) return;
-      widget.onCreated();
       Navigator.pop(context);
     } catch (error) {
       if (mounted) {
@@ -2817,4 +3638,19 @@ class _PulseBadgeState extends State<_PulseBadge>
       ),
     );
   }
+}
+
+class _OfflineAccessUnavailable implements Exception {
+  const _OfflineAccessUnavailable(this.pendingCount);
+
+  final int pendingCount;
+}
+
+class _OfflineConflict implements Exception {
+  const _OfflineConflict(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
 }

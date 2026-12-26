@@ -40,6 +40,7 @@ class AppLocalizations {
   String text(String key) =>
       (_strings[locale.languageCode] ?? const <String, String>{})[key] ??
       (_dashboardStrings[locale.languageCode] ?? const {})[key] ??
+      (_offlineStrings[locale.languageCode] ?? const {})[key] ??
       _strings['en']![key] ??
       _strings['tr']![key] ??
       key;
@@ -1187,6 +1188,101 @@ class AppLocalizations {
       'unpaid_debt': 'Openstaande schuld',
       'total_expenses': 'Uitgaven',
       'net': 'Netto',
+    },
+  };
+
+  static const _offlineStrings = <String, Map<String, String>>{
+    'tr': {
+      'offline_mode': 'Çevrimdışısınız; kayıtlı yıkama verileri gösteriliyor.',
+      'offline_unavailable': 'Çevrimdışı erişim için bu işletme hesabıyla önce çevrimiçiyken giriş yapın.',
+      'offline_sync_pending': 'Eşitlenmeyi bekleyen işlem: {count}',
+      'offline_sync_stopped':
+          '{plate} plakalı araçta eşitleme durdu. İşlem kuyrukta tutuluyor.',
+      'offline_retry_sync': 'Yeniden eşitle',
+      'offline_data_saved_at': 'Son kayıt: {time}. Veriler güncel olmayabilir.',
+      'offline_sync_stopped_short': 'Eşitleme durdu',
+      'offline_sync_pending_short': 'Eşitleme bekliyor',
+      'offline_storage_warning': 'Çevrimdışı veriler kaydedilemedi.',
+      'offline_live_updates_paused': 'Canlı güncellemeler duraklatıldı.',
+    },
+    'ar': {
+      'offline_mode': 'أنت غير متصل؛ تُعرض بيانات المغسلة المحفوظة.',
+      'offline_unavailable':
+          'للوصول دون اتصال، سجّل الدخول إلى حساب المالك عبر الإنترنت أولاً.',
+      'offline_sync_pending': 'إجراءات بانتظار المزامنة: {count}',
+      'offline_sync_stopped':
+          'توقفت المزامنة عند السيارة {plate}. بقي الإجراء في قائمة الانتظار.',
+      'offline_retry_sync': 'إعادة المزامنة',
+      'offline_data_saved_at': 'آخر حفظ: {time}. قد لا تكون البيانات محدثة.',
+      'offline_sync_stopped_short': 'توقفت المزامنة',
+      'offline_sync_pending_short': 'بانتظار المزامنة',
+      'offline_storage_warning': 'تعذر حفظ البيانات للعمل دون اتصال.',
+      'offline_live_updates_paused': 'التحديثات المباشرة متوقفة مؤقتاً.',
+    },
+    'en': {
+      'offline_mode': 'Offline; showing saved wash data.',
+      'offline_unavailable': 'Offline access requires a previous online login to this owner account.',
+      'offline_sync_pending': 'Actions waiting to sync: {count}',
+      'offline_sync_stopped':
+          'Sync stopped at plate {plate}. The action remains queued.',
+      'offline_retry_sync': 'Retry sync',
+      'offline_data_saved_at': 'Last saved: {time}. Data may be outdated.',
+      'offline_sync_stopped_short': 'Sync stopped',
+      'offline_sync_pending_short': 'Pending sync',
+      'offline_storage_warning': 'Offline data could not be saved.',
+      'offline_live_updates_paused': 'Live updates are paused.',
+    },
+    'de': {
+      'offline_mode': 'Offline; gespeicherte Waschdaten werden angezeigt.',
+      'offline_unavailable': 'Offline-Zugriff erfordert eine vorherige Online-Anmeldung mit diesem Inhaberkonto.',
+      'offline_sync_pending': 'Aktionen warten auf Synchronisierung: {count}',
+      'offline_sync_stopped': 'Synchronisierung bei Kennzeichen {plate} angehalten. Die Aktion bleibt vorgemerkt.',
+      'offline_retry_sync': 'Erneut synchronisieren',
+      'offline_data_saved_at':
+          'Zuletzt gespeichert: {time}. Daten können veraltet sein.',
+      'offline_sync_stopped_short': 'Synchronisierung angehalten',
+      'offline_sync_pending_short': 'Synchronisierung ausstehend',
+      'offline_storage_warning': 'Offline-Daten konnten nicht gespeichert werden.',
+      'offline_live_updates_paused': 'Live-Aktualisierungen sind pausiert.',
+    },
+    'fr': {
+      'offline_mode': 'Hors ligne ; affichage des données enregistrées.',
+      'offline_unavailable': 'L’accès hors ligne nécessite une connexion préalable à ce compte propriétaire.',
+      'offline_sync_pending': 'Actions en attente de synchronisation : {count}',
+      'offline_sync_stopped': 'Synchronisation arrêtée pour la plaque {plate}. L’action reste en attente.',
+      'offline_retry_sync': 'Réessayer la synchronisation',
+      'offline_data_saved_at':
+          'Dernière sauvegarde : {time}. Les données peuvent être obsolètes.',
+      'offline_sync_stopped_short': 'Synchronisation arrêtée',
+      'offline_sync_pending_short': 'Synchronisation en attente',
+      'offline_storage_warning': 'Impossible d’enregistrer les données hors ligne.',
+      'offline_live_updates_paused': 'Les mises à jour en direct sont suspendues.',
+    },
+    'es': {
+      'offline_mode': 'Sin conexión; se muestran los datos guardados.',
+      'offline_unavailable': 'El acceso sin conexión requiere haber iniciado sesión antes con esta cuenta propietaria.',
+      'offline_sync_pending': 'Acciones pendientes de sincronizar: {count}',
+      'offline_sync_stopped': 'Sincronización detenida en la matrícula {plate}. La acción sigue en cola.',
+      'offline_retry_sync': 'Reintentar sincronización',
+      'offline_data_saved_at':
+          'Último guardado: {time}. Los datos pueden estar desactualizados.',
+      'offline_sync_stopped_short': 'Sincronización detenida',
+      'offline_sync_pending_short': 'Sincronización pendiente',
+      'offline_storage_warning': 'No se pudieron guardar los datos sin conexión.',
+      'offline_live_updates_paused': 'Las actualizaciones en directo están pausadas.',
+    },
+    'nl': {
+      'offline_mode': 'Offline; opgeslagen wasgegevens worden getoond.',
+      'offline_unavailable': 'Offline toegang vereist een eerdere online aanmelding met dit eigenaarsaccount.',
+      'offline_sync_pending': 'Acties wachten op synchronisatie: {count}',
+      'offline_sync_stopped': 'Synchronisatie gestopt bij kenteken {plate}. De actie blijft in de wachtrij.',
+      'offline_retry_sync': 'Opnieuw synchroniseren',
+      'offline_data_saved_at':
+          'Laatst opgeslagen: {time}. Gegevens kunnen verouderd zijn.',
+      'offline_sync_stopped_short': 'Synchronisatie gestopt',
+      'offline_sync_pending_short': 'Synchronisatie wacht',
+      'offline_storage_warning': 'Offlinegegevens konden niet worden opgeslagen.',
+      'offline_live_updates_paused': 'Live-updates zijn gepauzeerd.',
     },
   };
 
