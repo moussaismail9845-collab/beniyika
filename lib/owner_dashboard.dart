@@ -106,7 +106,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             client: widget.client,
           );
         }
-        if (!snapshot.hasData) {
+        if (snapshot.connectionState != ConnectionState.done &&
+            !snapshot.hasData) {
           return Scaffold(
             appBar: AppBar(
               title: const Text('Beni Yıka'),
