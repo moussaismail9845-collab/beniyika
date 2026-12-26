@@ -104,7 +104,11 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         _locationCallTimeout,
       )) {
         if (mounted) {
-          setState(() => _locationMessage = 'Location services are disabled.');
+          setState(
+            () => _locationMessage = context.l10n.text(
+              'location_services_disabled',
+            ),
+          );
         }
         return;
       }
@@ -119,7 +123,10 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
         if (mounted) {
-          setState(() => _locationMessage = 'Location access was not granted.');
+          setState(
+            () =>
+                _locationMessage = context.l10n.text('location_access_denied'),
+          );
         }
         return;
       }
@@ -135,7 +142,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         _position = position;
         _city = place?.locality ?? place?.subAdministrativeArea;
         _locationMessage = _city == null
-            ? 'Your city could not be determined; showing every city.'
+            ? context.l10n.text('location_city_unknown')
             : null;
       });
     } catch (error) {
@@ -237,17 +244,17 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     final message = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Inquire / Add Note'),
+        title: Text(context.l10n.text('inquire_add_note')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Wrap(
               spacing: 6,
               children: [
-                for (final preset in const [
-                  'How much time left?',
-                  'Add extra service',
-                  'Running late',
+                for (final preset in [
+                  context.l10n.text('time_remaining'),
+                  context.l10n.text('extra_service'),
+                  context.l10n.text('running_late'),
                 ])
                   ActionChip(
                     label: Text(preset),
@@ -260,18 +267,20 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               controller: messageController,
               minLines: 2,
               maxLines: 4,
-              decoration: const InputDecoration(labelText: 'Your note'),
+              decoration: InputDecoration(
+                labelText: context.l10n.text('your_note'),
+              ),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.text('cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, messageController.text),
-            child: const Text('Send'),
+            child: Text(context.l10n.text('send')),
           ),
         ],
       ),
@@ -284,8 +293,9 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         params: {'p_ticket_id': ticket['id'], 'p_message': message.trim()},
       );
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Your note was sent.')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.text('note_sent'))));
         await _load();
       }
     } catch (error) {
@@ -343,8 +353,9 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         'scheduled_time': result.scheduledTime.toUtc().toIso8601String(),
       });
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Appointment booked.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.text('appointment_booked'))),
+        );
         await _load();
       }
     } catch (error) {
@@ -359,10 +370,12 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_tab == 0 ? 'Find a wash' : 'Wash History'),
+        title: Text(
+          context.l10n.text(_tab == 0 ? 'find_wash' : 'wash_history'),
+        ),
         actions: [
           IconButton(
-            tooltip: 'Refresh location',
+            tooltip: context.l10n.text('refresh_location'),
             onPressed: _detectLocation,
             icon: const Icon(Icons.my_location),
           ),
@@ -398,14 +411,14 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (index) => setState(() => _tab = index),
-        destinations: const [
+        destinations: [
           NavigationDestination(
             icon: Icon(Icons.search),
-            label: 'Nearby washes',
+            label: context.l10n.text('nearby_washes'),
           ),
           NavigationDestination(
             icon: Icon(Icons.history),
-            label: 'Wash History',
+            label: context.l10n.text('wash_history'),
           ),
         ],
       ),
@@ -420,8 +433,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         padding: const EdgeInsets.all(14),
         children: [
           if (tickets.isNotEmpty) ...[
-            const Text(
-              'Your current orders',
+            Text(
+              context.l10n.text('your_current_orders'),
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
             for (final ticket in tickets) _orderCard(ticket),
@@ -431,14 +444,21 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             children: [
               Expanded(
                 child: Text(
-                  _city == null ? 'Car washes' : 'Car washes near $_city',
+                  _city == null
+                      ? context.l10n.text('car_washes')
+                      : context.l10n
+                            .text('car_washes_near')
+                            .replaceAll('{city}', _city!),
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
-              const Text('All cities', style: TextStyle(fontSize: 12)),
+              Text(
+                context.l10n.text('all_cities'),
+                style: const TextStyle(fontSize: 12),
+              ),
               Switch(
                 value: _showAllCities,
                 onChanged: (value) => setState(() => _showAllCities = value),
@@ -455,9 +475,9 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             ),
           for (final wash in _visibleWashes) _washCard(wash),
           if (_visibleWashes.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: 40),
-              child: Center(child: Text('No washes match your location.')),
+            Padding(
+              padding: const EdgeInsets.only(top: 40),
+              child: Center(child: Text(context.l10n.text('no_wash_match'))),
             ),
         ],
       ),
@@ -483,7 +503,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '${wash?['name'] ?? 'Wash'} · ${ticket['plate_number'] ?? ''}',
+                    '${wash?['name'] ?? context.l10n.text('wash')} · ${ticket['plate_number'] ?? ''}',
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                 ),
@@ -492,9 +512,9 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             ),
             const SizedBox(height: 8),
             Text(
-              '${ticket['service_name'] ?? 'Wash'} · '
+              '${ticket['service_name'] ?? context.l10n.text('wash')} · '
               '${money(ticket['price'])} · '
-              '${completed ? 'Completed' : 'Stage: ${elapsedLabel(ticket['started_at'] ?? ticket['created_at'])}'}',
+              '${completed ? context.l10n.text('completed') : context.l10n.text('stage_duration').replaceAll('{duration}', elapsedLabel(ticket['started_at'] ?? ticket['created_at'], minuteUnit: context.l10n.text('minutes_short')))}',
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -503,13 +523,13 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                 OutlinedButton.icon(
                   onPressed: () => _inquire(ticket),
                   icon: const Icon(Icons.chat_bubble_outline),
-                  label: const Text('Inquire / Add Note'),
+                  label: Text(context.l10n.text('inquire_add_note')),
                 ),
                 if (completed && ticket['rating'] == null)
                   FilledButton.icon(
                     onPressed: () => _review(ticket),
                     icon: const Icon(Icons.star_outline),
-                    label: const Text('Rate wash'),
+                    label: Text(context.l10n.text('rate_wash')),
                   ),
               ],
             ),
@@ -538,7 +558,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        wash['name']?.toString() ?? 'Car wash',
+                        wash['name']?.toString() ??
+                            context.l10n.text('car_wash'),
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                       Text(
@@ -547,12 +568,21 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       if (distance != null)
-                        Text('${distance.toStringAsFixed(1)} km away'),
+                        Text(
+                          context.l10n
+                              .text('distance_away')
+                              .replaceAll(
+                                '{distance}',
+                                distance.toStringAsFixed(1),
+                              ),
+                        ),
                     ],
                   ),
                 ),
                 IconButton(
-                  tooltip: favorite ? 'Remove favorite' : 'Pin favorite',
+                  tooltip: context.l10n.text(
+                    favorite ? 'remove_favorite' : 'pin_favorite',
+                  ),
                   onPressed: () => _toggleFavorite(wash),
                   icon: Icon(
                     favorite ? Icons.favorite : Icons.favorite_border,
@@ -572,11 +602,15 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                   color: wash['is_open'] == true ? Colors.green : Colors.red,
                 ),
                 const SizedBox(width: 5),
-                Text(wash['is_open'] == true ? 'Open' : 'Closed'),
+                Text(
+                  context.l10n.text(
+                    wash['is_open'] == true ? 'open' : 'closed',
+                  ),
+                ),
                 if (wash['is_busy'] == true) ...[
                   const SizedBox(width: 10),
                   const Icon(Icons.hourglass_bottom, size: 17),
-                  const Text('Busy'),
+                  Text(context.l10n.text('busy')),
                 ],
                 const Spacer(),
                 const Icon(Icons.star, color: Colors.amber, size: 18),
@@ -589,8 +623,16 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                 child: Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
-                    'Loyalty: ${wash['loyalty_target'] ?? ''} washes · '
-                    '${wash['loyalty_offer']}',
+                    context.l10n
+                        .text('loyalty_offer')
+                        .replaceAll(
+                          '{target}',
+                          wash['loyalty_target']?.toString() ?? '',
+                        )
+                        .replaceAll(
+                          '{offer}',
+                          wash['loyalty_offer'].toString(),
+                        ),
                     style: const TextStyle(color: dashboardBlue),
                   ),
                 ),
@@ -601,7 +643,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               spacing: 4,
               children: [
                 IconButton(
-                  tooltip: 'Call',
+                  tooltip: context.l10n.text('call'),
                   onPressed: () {
                     final phone = wash['phone']?.toString() ?? '';
                     if (phone.isNotEmpty) {
@@ -611,7 +653,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                   icon: const Icon(Icons.call_outlined),
                 ),
                 IconButton(
-                  tooltip: 'Directions',
+                  tooltip: context.l10n.text('directions'),
                   onPressed: () {
                     final address =
                         '${wash['address'] ?? ''}, ${wash['city'] ?? ''}';
@@ -629,7 +671,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                 FilledButton.icon(
                   onPressed: wash['is_open'] == true ? () => _book(wash) : null,
                   icon: const Icon(Icons.event_available),
-                  label: const Text('Book'),
+                  label: Text(context.l10n.text('book')),
                 ),
               ],
             ),
@@ -653,16 +695,16 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         padding: const EdgeInsets.all(12),
         children: [
           if (history.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: 60),
-              child: Center(child: Text('Your wash history will appear here.')),
+            Padding(
+              padding: const EdgeInsets.only(top: 60),
+              child: Center(child: Text(context.l10n.text('history_empty'))),
             ),
           for (final ticket in history)
             ListTile(
               leading: const Icon(Icons.directions_car_outlined),
               title: Text(
                 '${ticket['plate_number'] ?? '—'} · '
-                '${ticket['service_name'] ?? 'Wash'}',
+                '${ticket['service_name'] ?? context.l10n.text('wash')}',
               ),
               subtitle: Text(
                 '${shortDate(ticket['completed_at'] ?? ticket['created_at'])}'
@@ -698,7 +740,7 @@ class _ReviewDialogState extends State<_ReviewDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Rate your wash'),
+    title: Text(context.l10n.text('rate_your_wash')),
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -719,14 +761,16 @@ class _ReviewDialogState extends State<_ReviewDialog> {
           controller: _note,
           minLines: 2,
           maxLines: 4,
-          decoration: const InputDecoration(labelText: 'Review note'),
+          decoration: InputDecoration(
+            labelText: context.l10n.text('review_note'),
+          ),
         ),
       ],
     ),
     actions: [
       TextButton(
         onPressed: _saving ? null : () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.text('cancel')),
       ),
       FilledButton(
         onPressed: _saving
@@ -747,7 +791,7 @@ class _ReviewDialogState extends State<_ReviewDialog> {
               },
         child: _saving
             ? const CircularProgressIndicator()
-            : const Text('Submit review'),
+            : Text(context.l10n.text('submit_review')),
       ),
     ],
   );
@@ -838,7 +882,14 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text('Book at ${widget.wash['name'] ?? 'wash'}'),
+    title: Text(
+      context.l10n
+          .text('book_at')
+          .replaceAll(
+            '{wash}',
+            widget.wash['name']?.toString() ?? context.l10n.text('wash'),
+          ),
+    ),
     content: SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -846,23 +897,38 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
           TextField(
             controller: _plate,
             textCapitalization: TextCapitalization.characters,
-            decoration: const InputDecoration(labelText: 'Plate number'),
+            decoration: InputDecoration(
+              labelText: context.l10n.text('plate_number'),
+            ),
           ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
             initialValue: _size,
-            decoration: const InputDecoration(labelText: 'Car size'),
-            items: const [
-              DropdownMenuItem(value: 'sedan', child: Text('Sedan')),
-              DropdownMenuItem(value: 'suv', child: Text('SUV')),
-              DropdownMenuItem(value: 'pickup', child: Text('Pickup')),
+            decoration: InputDecoration(
+              labelText: context.l10n.text('car_size'),
+            ),
+            items: [
+              DropdownMenuItem(
+                value: 'sedan',
+                child: Text(context.l10n.text('sedan')),
+              ),
+              DropdownMenuItem(
+                value: 'suv',
+                child: Text(context.l10n.text('suv')),
+              ),
+              DropdownMenuItem(
+                value: 'pickup',
+                child: Text(context.l10n.text('pickup')),
+              ),
             ],
             onChanged: (value) => setState(() => _size = value),
           ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
             initialValue: _service,
-            decoration: const InputDecoration(labelText: 'Service'),
+            decoration: InputDecoration(
+              labelText: context.l10n.text('service'),
+            ),
             items: widget.services
                 .map(
                   (row) => DropdownMenuItem<String>(
@@ -875,14 +941,18 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
           ),
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: Text('Price: ${money(_price)}'),
+            child: Text(
+              context.l10n
+                  .text('price_label')
+                  .replaceAll('{price}', money(_price)),
+            ),
           ),
           OutlinedButton.icon(
             onPressed: _pickDateTime,
             icon: const Icon(Icons.schedule),
             label: Text(
               _scheduled == null
-                  ? 'Choose appointment time'
+                  ? context.l10n.text('choose_appointment_time')
                   : shortDate(_scheduled),
             ),
           ),
@@ -892,7 +962,7 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.text('cancel')),
       ),
       FilledButton(
         onPressed:
@@ -911,7 +981,7 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
                   scheduledTime: _scheduled!,
                 ),
               ),
-        child: const Text('Book'),
+        child: Text(context.l10n.text('book')),
       ),
     ],
   );
@@ -959,7 +1029,7 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Public wash tracking'),
+      title: Text(context.l10n.text('public_wash_tracking')),
       actions: const [LanguageSwitcher()],
     ),
     body: Center(
@@ -976,7 +1046,9 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
             }
             final ticket = snapshot.data;
             if (ticket == null) {
-              return _trackingMessage('Tracking link not found.');
+              return _trackingMessage(
+                context.l10n.text('tracking_link_not_found'),
+              );
             }
             return _trackingCard(ticket);
           },
@@ -1006,14 +1078,28 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 14),
-              Text('Status: ${status.toUpperCase()}'),
-              Text('Service: ${ticket['service_name'] ?? '—'}'),
-              Text('Stage time: ${elapsedLabel(stageStarted)}'),
+              Text(
+                context.l10n
+                    .text('status_label')
+                    .replaceAll('{status}', status.toUpperCase()),
+              ),
+              Text(
+                context.l10n
+                    .text('service_label')
+                    .replaceAll(
+                      '{service}',
+                      ticket['service_name']?.toString() ?? '—',
+                    ),
+              ),
+              Text(
+                '${context.l10n.text('stage_time')}: '
+                '${elapsedLabel(stageStarted, minuteUnit: context.l10n.text('minutes_short'))}',
+              ),
               const SizedBox(height: 14),
               OutlinedButton.icon(
                 onPressed: () => _sendInquiry(ticket),
                 icon: const Icon(Icons.chat),
-                label: const Text('Inquire / Add Note'),
+                label: Text(context.l10n.text('inquire_add_note')),
               ),
               if ((ticket['customer_phone']?.toString() ?? '').isNotEmpty)
                 OutlinedButton.icon(
@@ -1025,13 +1111,13 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
                     ),
                   ),
                   icon: const Icon(Icons.call),
-                  label: const Text('Call'),
+                  label: Text(context.l10n.text('call')),
                 ),
               if (status == 'delivered' && ticket['rating'] == null)
                 FilledButton.icon(
                   onPressed: () => _rate(ticket),
                   icon: const Icon(Icons.star),
-                  label: const Text('Rate this wash'),
+                  label: Text(context.l10n.text('rate_wash')),
                 ),
             ],
           ),
@@ -1052,21 +1138,21 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
     final message = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Send a note'),
+        title: Text(context.l10n.text('send_note')),
         content: TextField(
           controller: controller,
           minLines: 2,
           maxLines: 4,
-          decoration: const InputDecoration(labelText: 'Message'),
+          decoration: InputDecoration(labelText: context.l10n.text('message')),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.text('cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('Send'),
+            child: Text(context.l10n.text('send')),
           ),
         ],
       ),
@@ -1091,7 +1177,7 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Rate this wash'),
+          title: Text(context.l10n.text('rate_wash')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1109,14 +1195,16 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
               ),
               TextField(
                 controller: note,
-                decoration: const InputDecoration(labelText: 'Note'),
+                decoration: InputDecoration(
+                  labelText: context.l10n.text('notes'),
+                ),
               ),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
+              child: Text(context.l10n.text('cancel')),
             ),
             FilledButton(
               onPressed: () async {
@@ -1139,7 +1227,7 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
                   }
                 }
               },
-              child: const Text('Submit'),
+              child: Text(context.l10n.text('submit')),
             ),
           ],
         ),

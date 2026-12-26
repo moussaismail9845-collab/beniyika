@@ -51,7 +51,7 @@ class MyApp extends StatelessWidget {
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: [
           AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
           fl.GlobalWidgetsLocalizations.delegate,
         ],
         localeResolutionCallback: (deviceLocale, supportedLocales) {

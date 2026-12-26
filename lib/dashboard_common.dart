@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'app_localizations.dart';
+
 const dashboardBlue = Color(0xFF0066FF);
 const dashboardInk = Color(0xFF173B3A);
 
@@ -18,11 +20,15 @@ DateTime? dateTime(Object? value) {
   return null;
 }
 
-String elapsedLabel(Object? startedAt, {DateTime? now}) {
+String elapsedLabel(
+  Object? startedAt, {
+  DateTime? now,
+  required String minuteUnit,
+}) {
   final started = dateTime(startedAt);
   if (started == null) return '—';
   final minutes = (now ?? DateTime.now()).difference(started).inMinutes;
-  return '${minutes < 0 ? 0 : minutes} dk';
+  return '${minutes < 0 ? 0 : minutes} $minuteUnit';
 }
 
 String shortDate(Object? value) {
@@ -61,7 +67,7 @@ Future<void> launchWhatsApp(
   final normalizedPhone = phone.replaceAll(RegExp(r'[^0-9+]'), '');
   if (normalizedPhone.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('A valid phone number is required.')),
+      SnackBar(content: Text(context.l10n.text('valid_phone_required'))),
     );
     return;
   }

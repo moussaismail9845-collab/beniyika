@@ -42,10 +42,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Admin dashboard'),
+      title: Text(context.l10n.text('admin_dashboard')),
       actions: [
         IconButton(
-          tooltip: 'Refresh',
+          tooltip: context.l10n.text('refresh'),
           onPressed: _refresh,
           icon: const Icon(Icons.refresh),
         ),
@@ -76,21 +76,21 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 spacing: 10,
                 runSpacing: 10,
                 children: [
-                  _stat('Total washes', data.washes.length),
+                  _stat(context.l10n.text('total_washes'), data.washes.length),
                   _stat(
-                    'Active',
+                    context.l10n.text('active'),
                     data.washes
                         .where((row) => row['subscription_status'] == 'active')
                         .length,
                   ),
                   _stat(
-                    'Trial',
+                    context.l10n.text('trial'),
                     data.washes
                         .where((row) => row['subscription_status'] == 'trial')
                         .length,
                   ),
                   _stat(
-                    'Expired',
+                    context.l10n.text('expired'),
                     data.washes
                         .where((row) => row['subscription_status'] == 'expired')
                         .length,
@@ -99,11 +99,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
               ),
               const SizedBox(height: 18),
               SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Washes')),
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    label: Text(context.l10n.text('washes')),
+                  ),
                   ButtonSegment(
                     value: true,
-                    label: Text('Complaints'),
+                    label: Text(context.l10n.text('complaints')),
                     icon: Icon(Icons.report_outlined),
                   ),
                 ],
@@ -145,10 +148,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
   Widget _washList(List<Map<String, dynamic>> washes) {
     if (washes.isEmpty) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(40),
-          child: Text('No washes found.'),
+          padding: const EdgeInsets.all(40),
+          child: Text(context.l10n.text('no_washes_found')),
         ),
       );
     }
@@ -167,7 +170,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          wash['name']?.toString() ?? 'Wash',
+                          wash['name']?.toString() ?? context.l10n.text('wash'),
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                         Text(
@@ -176,7 +179,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          'Subscription: ${wash['subscription_status'] ?? 'unknown'}',
+                          context.l10n
+                              .text('subscription_status')
+                              .replaceAll(
+                                '{status}',
+                                wash['subscription_status']?.toString() ??
+                                    context.l10n.text('unknown'),
+                              ),
                         ),
                       ],
                     ),
@@ -184,7 +193,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   Column(
                     children: [
                       Tooltip(
-                        message: 'Activation',
+                        message: context.l10n.text('activation'),
                         child: Switch(
                           value: wash['is_open'] == true,
                           onChanged: (value) =>
@@ -200,19 +209,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
                             ].contains(wash['subscription_status'])
                             ? wash['subscription_status'] as String
                             : null,
-                        hint: const Text('Subscription'),
-                        items: const [
+                        hint: Text(context.l10n.text('subscription')),
+                        items: [
                           DropdownMenuItem(
                             value: 'active',
-                            child: Text('Active'),
+                            child: Text(context.l10n.text('active')),
                           ),
                           DropdownMenuItem(
                             value: 'trial',
-                            child: Text('Trial'),
+                            child: Text(context.l10n.text('trial')),
                           ),
                           DropdownMenuItem(
                             value: 'expired',
-                            child: Text('Expired'),
+                            child: Text(context.l10n.text('expired')),
                           ),
                         ],
                         onChanged: (value) {
@@ -233,10 +242,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
   Widget _complaintList(List<Map<String, dynamic>> complaints) {
     if (complaints.isEmpty) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(40),
-          child: Text('No complaints found.'),
+          padding: const EdgeInsets.all(40),
+          child: Text(context.l10n.text('no_complaints_found')),
         ),
       );
     }
@@ -249,7 +258,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
               title: Text(
                 complaint['subject']?.toString() ??
                     complaint['title']?.toString() ??
-                    'Wash complaint',
+                    context.l10n.text('wash_complaint'),
               ),
               subtitle: Text(
                 [
@@ -259,10 +268,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 ].where((value) => value != null).join('\n'),
               ),
               trailing: _isResolved(complaint)
-                  ? const Chip(label: Text('Resolved'))
+                  ? Chip(label: Text(context.l10n.text('resolved')))
                   : TextButton(
                       onPressed: () => _resolveComplaint(complaint),
-                      child: const Text('Resolve'),
+                      child: Text(context.l10n.text('resolve')),
                     ),
             ),
           ),
@@ -302,15 +311,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
       changes = {'resolved_at': DateTime.now().toUtc().toIso8601String()};
     } else {
       _showError(
-        StateError(
-          'wash_complaints needs a resolution field (status, resolved, is_resolved, or resolved_at).',
-        ),
+        StateError(context.l10n.text('complaint_resolution_field_missing')),
       );
       return;
     }
     final id = complaint['id'];
     if (id == null) {
-      _showError(StateError('wash_complaints row is missing its id.'));
+      _showError(StateError(context.l10n.text('complaint_id_missing')));
       return;
     }
     try {
@@ -349,7 +356,10 @@ class _AdminError extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(error.toString(), textAlign: TextAlign.center),
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
+          TextButton(
+            onPressed: onRetry,
+            child: Text(context.l10n.text('retry')),
+          ),
         ],
       ),
     ),

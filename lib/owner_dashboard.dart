@@ -13,11 +13,11 @@ import 'dashboard_common.dart';
 const _initialRequestTimeout = Duration(seconds: 20);
 const _locationRequestTimeout = Duration(seconds: 15);
 
-Future<Position> _captureWashPosition() async {
+Future<Position> _captureWashPosition(AppLocalizations l10n) async {
   if (!await Geolocator.isLocationServiceEnabled().timeout(
     _locationRequestTimeout,
   )) {
-    throw StateError('Location services are disabled.');
+    throw StateError(l10n.text('location_services_disabled'));
   }
 
   var permission = await Geolocator.checkPermission().timeout(
@@ -30,7 +30,7 @@ Future<Position> _captureWashPosition() async {
   }
   if (permission == LocationPermission.denied ||
       permission == LocationPermission.deniedForever) {
-    throw StateError('Location access was not granted.');
+    throw StateError(l10n.text('location_access_denied'));
   }
   return Geolocator.getCurrentPosition().timeout(_locationRequestTimeout);
 }
@@ -171,7 +171,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             ),
             actions: [
               IconButton(
-                tooltip: 'Notifications',
+                tooltip: context.l10n.text('notifications'),
                 onPressed: () => _showNotifications(wash, tickets),
                 icon: Badge(
                   isLabelVisible: unreadCount > 0,
@@ -180,7 +180,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 ),
               ),
               IconButton(
-                tooltip: 'Wash settings',
+                tooltip: context.l10n.text('wash_settings'),
                 onPressed: () => _openSettings(wash),
                 icon: const Icon(Icons.settings_outlined),
               ),
@@ -220,7 +220,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
               ? FloatingActionButton.extended(
                   onPressed: () => _addTicket(wash),
                   icon: const Icon(Icons.add),
-                  label: const Text('+ Araç Ekle'),
+                  label: Text('+ ${context.l10n.text('add_vehicle')}'),
                 )
               : null,
           bottomNavigationBar: NavigationBar(
@@ -230,7 +230,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
               NavigationDestination(
                 icon: Icon(Icons.view_column_outlined),
                 selectedIcon: Icon(Icons.view_column),
-                label: 'Aktif Araçlar',
+                label: context.l10n.text('active_vehicles'),
               ),
               NavigationDestination(
                 icon: _PulseBadge(
@@ -241,12 +241,12 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   count: appointmentCount,
                   child: const Icon(Icons.event),
                 ),
-                label: 'Randevular',
+                label: context.l10n.text('appointments'),
               ),
               NavigationDestination(
                 icon: Icon(Icons.payments_outlined),
                 selectedIcon: Icon(Icons.payments),
-                label: 'Kasa & Raporlar',
+                label: context.l10n.text('cash_reports'),
               ),
             ],
           ),
@@ -356,11 +356,11 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Customer activity'),
+        title: Text(context.l10n.text('customer_activity')),
         content: SizedBox(
           width: 480,
           child: notifications.isEmpty
-              ? const Text('No unread inquiries or reviews.')
+              ? Text(context.l10n.text('no_unread_activity'))
               : ListView(
                   shrinkWrap: true,
                   children: notifications.map((ticket) {
@@ -371,7 +371,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                       ),
                       title: Text(
                         '${ticket['plate_number'] ?? '—'} · '
-                        '${ticket['customer_name'] ?? 'Customer'}',
+                        '${ticket['customer_name'] ?? context.l10n.text('customer')}',
                       ),
                       subtitle: Text(
                         hasInquiry
@@ -386,7 +386,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
+            child: Text(context.l10n.text('close')),
           ),
         ],
       ),
@@ -460,14 +460,14 @@ class _WashSetupFormState extends State<_WashSetupForm> {
   Future<void> _captureLocation() async {
     setState(() => _capturingLocation = true);
     try {
-      final position = await _captureWashPosition();
+      final position = await _captureWashPosition(context.l10n);
       if (!mounted) return;
       setState(() {
         _latitude = position.latitude;
         _longitude = position.longitude;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Wash coordinates captured.')),
+        SnackBar(content: Text(context.l10n.text('coordinates_captured'))),
       );
     } catch (error) {
       if (mounted) {
@@ -493,11 +493,11 @@ class _WashSetupFormState extends State<_WashSetupForm> {
             ),
           ],
         ),
-        body: const Center(
+        body: Center(
           child: Padding(
-            padding: EdgeInsets.all(24),
+            padding: const EdgeInsets.all(24),
             child: Text(
-              'This staff account is not linked to a wash. Ask the owner to configure staff access.',
+              context.l10n.text('staff_not_linked'),
               textAlign: TextAlign.center,
             ),
           ),
@@ -506,7 +506,7 @@ class _WashSetupFormState extends State<_WashSetupForm> {
     }
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Set up your car wash'),
+        title: Text(context.l10n.text('setup_wash')),
         actions: [
           const LanguageSwitcher(),
           IconButton(
@@ -534,27 +534,35 @@ class _WashSetupFormState extends State<_WashSetupForm> {
                   const SizedBox(height: 18),
                   TextFormField(
                     controller: _name,
-                    decoration: const InputDecoration(labelText: 'Wash name'),
-                    validator: _required,
+                    decoration: InputDecoration(
+                      labelText: context.l10n.text('wash_name'),
+                    ),
+                    validator: (value) => _required(context, value),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _city,
-                    decoration: const InputDecoration(labelText: 'City'),
-                    validator: _required,
+                    decoration: InputDecoration(
+                      labelText: context.l10n.text('city'),
+                    ),
+                    validator: (value) => _required(context, value),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _phone,
                     keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(labelText: 'Phone'),
-                    validator: _required,
+                    decoration: InputDecoration(
+                      labelText: context.l10n.text('phone'),
+                    ),
+                    validator: (value) => _required(context, value),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _address,
-                    decoration: const InputDecoration(labelText: 'Address'),
-                    validator: _required,
+                    decoration: InputDecoration(
+                      labelText: context.l10n.text('address'),
+                    ),
+                    validator: (value) => _required(context, value),
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
@@ -565,12 +573,17 @@ class _WashSetupFormState extends State<_WashSetupForm> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.my_location),
-                    label: const Text('Capture wash GPS coordinates'),
+                    label: Text(context.l10n.text('capture_coordinates')),
                   ),
                   if (_latitude != null && _longitude != null)
                     Text(
-                      'Location: ${_latitude!.toStringAsFixed(6)}, '
-                      '${_longitude!.toStringAsFixed(6)}',
+                      context.l10n
+                          .text('location')
+                          .replaceAll(
+                            '{coordinates}',
+                            '${_latitude!.toStringAsFixed(6)}, '
+                                '${_longitude!.toStringAsFixed(6)}',
+                          ),
                       textAlign: TextAlign.center,
                     ),
                   const SizedBox(height: 20),
@@ -578,7 +591,7 @@ class _WashSetupFormState extends State<_WashSetupForm> {
                     onPressed: _saving || _capturingLocation ? null : _create,
                     child: _saving
                         ? const CircularProgressIndicator()
-                        : const Text('Create wash'),
+                        : Text(context.l10n.text('create_wash')),
                   ),
                 ],
               ),
@@ -590,8 +603,10 @@ class _WashSetupFormState extends State<_WashSetupForm> {
   }
 }
 
-String? _required(String? value) =>
-    value == null || value.trim().isEmpty ? 'Required' : null;
+String? _required(BuildContext context, String? value) =>
+    value == null || value.trim().isEmpty
+    ? context.l10n.text('required')
+    : null;
 
 class _ActiveBoard extends StatelessWidget {
   const _ActiveBoard({
@@ -629,7 +644,7 @@ class _ActiveBoard extends StatelessWidget {
           children: [
             _stageColumn(
               context,
-              title: 'Waiting',
+              title: context.l10n.text('waiting'),
               status: 'waiting',
               color: const Color(0xFF448AFF),
               width: width,
@@ -637,7 +652,7 @@ class _ActiveBoard extends StatelessWidget {
             ),
             _stageColumn(
               context,
-              title: 'Washing',
+              title: context.l10n.text('washing'),
               status: 'washing',
               color: const Color(0xFF00A6B2),
               width: width,
@@ -645,7 +660,7 @@ class _ActiveBoard extends StatelessWidget {
             ),
             _stageColumn(
               context,
-              title: 'Ready',
+              title: context.l10n.text('ready'),
               status: 'ready',
               color: const Color(0xFF26A269),
               width: width,
@@ -745,31 +760,37 @@ class _ActiveBoard extends StatelessWidget {
                 style: Theme.of(sheetContext).textTheme.titleLarge,
               ),
               const SizedBox(height: 12),
-              _detail('Service', ticket['service_name']),
-              _detail('Price', money(ticket['price'])),
-              _detail('Customer', ticket['customer_name']),
-              _detail('Phone', ticket['customer_phone']),
-              _detail('Notes', ticket['notes']),
-              _detail('Inquiry', ticket['customer_inquiry']),
-              _detail('Stage time', elapsedLabel(_stageStartedAt(ticket))),
+              _detail(context.l10n.text('service'), ticket['service_name']),
+              _detail(context.l10n.text('price'), money(ticket['price'])),
+              _detail(context.l10n.text('customer'), ticket['customer_name']),
+              _detail(context.l10n.text('phone'), ticket['customer_phone']),
+              _detail(context.l10n.text('notes'), ticket['notes']),
+              _detail(context.l10n.text('inquiry'), ticket['customer_inquiry']),
+              _detail(
+                context.l10n.text('stage_time'),
+                elapsedLabel(
+                  _stageStartedAt(ticket),
+                  minuteUnit: context.l10n.text('minutes_short'),
+                ),
+              ),
               if (vehicle != null)
                 _detail(
-                  'Loyalty / debt',
+                  context.l10n.text('loyalty_debt'),
                   '$points points · '
-                      '${money(vehicle['total_debt'])}',
+                  '${money(vehicle['total_debt'])}',
                 ),
               const SizedBox(height: 18),
               if (status == 'waiting')
                 FilledButton.icon(
                   onPressed: () => onChangeStatus(ticket, 'washing'),
                   icon: const Icon(Icons.play_arrow),
-                  label: const Text('Start Wash'),
+                  label: Text(sheetContext.l10n.text('start_wash')),
                 ),
               if (status == 'washing') ...[
                 FilledButton.icon(
                   onPressed: () => onChangeStatus(ticket, 'ready'),
                   icon: const Icon(Icons.check),
-                  label: const Text('Ready'),
+                  label: Text(sheetContext.l10n.text('ready')),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
@@ -780,7 +801,7 @@ class _ActiveBoard extends StatelessWidget {
                     }
                   },
                   icon: const Icon(Icons.chat),
-                  label: const Text('Ready + WhatsApp'),
+                  label: Text(sheetContext.l10n.text('ready_whatsapp')),
                 ),
               ],
               if (status == 'ready')
@@ -791,7 +812,7 @@ class _ActiveBoard extends StatelessWidget {
                     points >= target && target > 0,
                   ),
                   icon: const Icon(Icons.car_rental),
-                  label: const Text('Deliver Car'),
+                  label: Text(sheetContext.l10n.text('deliver_car')),
                 ),
             ],
           ),
@@ -808,7 +829,7 @@ class _ActiveBoard extends StatelessWidget {
     final method = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('Choose payment'),
+        title: Text(context.l10n.text('choose_payment')),
         children: [
           for (final method in const ['cash', 'card', 'debt'])
             SimpleDialogOption(
@@ -818,7 +839,7 @@ class _ActiveBoard extends StatelessWidget {
           if (loyaltyAvailable)
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, 'free_loyalty'),
-              child: const Text('Free Loyalty Reward'),
+              child: Text(context.l10n.text('free_loyalty_reward')),
             ),
         ],
       ),
@@ -839,7 +860,7 @@ class _ActiveBoard extends StatelessWidget {
         : Uri.base.replace(queryParameters: {'track': token}).toString();
     final custom =
         wash['custom_ready_msg']?.toString() ??
-        'Hello {name}, your car {plate} is ready. Track it: {link}';
+        context.l10n.text('ready_message_template');
     final message = custom
         .replaceAll('{plate}', ticket['plate_number']?.toString() ?? '')
         .replaceAll('{name}', ticket['customer_name']?.toString() ?? '')
@@ -930,16 +951,12 @@ class _TicketCard extends StatelessWidget {
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
-                    '${status == 'waiting'
-                        ? 'Bekleme'
-                        : status == 'washing'
-                        ? 'Yıkama'
-                        : 'Hazır'}: '
+                    '${context.l10n.text(status)}: '
                     '${elapsedLabel(status == 'washing'
                         ? ticket['started_at']
                         : status == 'ready'
                         ? ticket['ready_at']
-                        : ticket['created_at'])}',
+                        : ticket['created_at'], minuteUnit: context.l10n.text('minutes_short'))}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 10),
@@ -992,7 +1009,7 @@ class _OwnerError extends StatelessWidget {
             OutlinedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
-              label: const Text('Retry'),
+              label: Text(context.l10n.text('retry')),
             ),
           ],
         ),
@@ -1036,9 +1053,11 @@ class _AppointmentsTab extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         if (appointments.isEmpty)
-          const Padding(
-            padding: EdgeInsets.only(top: 72),
-            child: Center(child: Text('No booked appointments.')),
+          Padding(
+            padding: const EdgeInsets.only(top: 72),
+            child: Center(
+              child: Text(context.l10n.text('no_booked_appointments')),
+            ),
           ),
         for (final ticket in appointments)
           Card(
@@ -1054,7 +1073,7 @@ class _AppointmentsTab extends StatelessWidget {
                       Expanded(
                         child: Text(
                           '${ticket['plate_number'] ?? '—'} · '
-                          '${ticket['customer_name'] ?? 'Customer'}',
+                          '${ticket['customer_name'] ?? context.l10n.text('customer')}',
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
@@ -1063,7 +1082,7 @@ class _AppointmentsTab extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     '${shortDate(ticket['scheduled_time'])} · '
-                    '${ticket['service_name'] ?? 'Wash service'}',
+                    '${ticket['service_name'] ?? context.l10n.text('wash_service')}',
                   ),
                   const SizedBox(height: 12),
                   Wrap(
@@ -1073,12 +1092,12 @@ class _AppointmentsTab extends StatelessWidget {
                       FilledButton.icon(
                         onPressed: () => onChangeStatus(ticket, 'waiting'),
                         icon: const Icon(Icons.directions_car),
-                        label: const Text('Arrived / حضر'),
+                        label: Text(context.l10n.text('arrived')),
                       ),
                       OutlinedButton.icon(
                         onPressed: () => onChangeStatus(ticket, 'cancelled'),
                         icon: const Icon(Icons.cancel_outlined),
-                        label: const Text('Cancel / إلغاء الحجز'),
+                        label: Text(context.l10n.text('cancel_appointment')),
                       ),
                     ],
                   ),
@@ -1233,6 +1252,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate() || _duplicate) return;
+    final l10n = context.l10n;
     setState(() => _saving = true);
     try {
       final plate = _plate.text.trim().toUpperCase();
@@ -1245,7 +1265,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
           .limit(1);
       if (exists.isNotEmpty) {
         setState(() => _duplicate = true);
-        throw StateError('This plate already has an active wash ticket.');
+        throw StateError(l10n.text('plate_already_active'));
       }
       await widget.client.from('wash_tickets').insert({
         'wash_id': widget.wash['id'],
@@ -1300,7 +1320,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Add vehicle',
+                      context.l10n.text('add_vehicle'),
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 14),
@@ -1309,9 +1329,9 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                       focusNode: _plateFocus,
                       textCapitalization: TextCapitalization.characters,
                       decoration: InputDecoration(
-                        labelText: 'Plate number *',
+                        labelText: '${context.l10n.text('plate_number')} *',
                         errorText: _duplicate
-                            ? 'This plate is already active.'
+                            ? context.l10n.text('plate_already_active')
                             : null,
                       ),
                       onChanged: (value) {
@@ -1328,15 +1348,22 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                       },
                       onEditingComplete: () => _lookupPlate(_plate.text),
                       onFieldSubmitted: _lookupPlate,
-                      validator: _required,
+                      validator: (value) => _required(context, value),
                     ),
                     if (_returningVehicle != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(
-                          'Returning customer · '
-                          '${_returningVehicle!['loyalty_points'] ?? 0} loyalty points · '
-                          '${money(_returningVehicle!['total_debt'])} debt',
+                          context.l10n
+                              .text('returning_customer')
+                              .replaceAll(
+                                '{points}',
+                                '${_returningVehicle!['loyalty_points'] ?? 0}',
+                              )
+                              .replaceAll(
+                                '{debt}',
+                                money(_returningVehicle!['total_debt']),
+                              ),
                           style: const TextStyle(color: dashboardBlue),
                         ),
                       ),
@@ -1359,8 +1386,10 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                               TextFormField(
                                 controller: controller,
                                 focusNode: focusNode,
-                                decoration: const InputDecoration(
-                                  labelText: 'Car brand / model',
+                                decoration: InputDecoration(
+                                  labelText: context.l10n.text(
+                                    'car_brand_model',
+                                  ),
                                 ),
                                 onChanged: (value) => _brandModel.text = value,
                               ),
@@ -1368,15 +1397,21 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       initialValue: _carSize,
-                      decoration: const InputDecoration(
-                        labelText: 'Car size *',
+                      decoration: InputDecoration(
+                        labelText: '${context.l10n.text('car_size')} *',
                       ),
-                      items: const [
-                        DropdownMenuItem(value: 'sedan', child: Text('Sedan')),
-                        DropdownMenuItem(value: 'suv', child: Text('SUV')),
+                      items: [
+                        DropdownMenuItem(
+                          value: 'sedan',
+                          child: Text(context.l10n.text('sedan')),
+                        ),
+                        DropdownMenuItem(
+                          value: 'suv',
+                          child: Text(context.l10n.text('suv')),
+                        ),
                         DropdownMenuItem(
                           value: 'pickup',
-                          child: Text('Pickup'),
+                          child: Text(context.l10n.text('pickup')),
                         ),
                       ],
                       onChanged: (value) {
@@ -1385,7 +1420,8 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                           _serviceName.text.isEmpty ? null : _serviceName.text,
                         );
                       },
-                      validator: (value) => value == null ? 'Required' : null,
+                      validator: (value) =>
+                          value == null ? context.l10n.text('required') : null,
                     ),
                     const SizedBox(height: 12),
                     Row(
@@ -1400,8 +1436,8 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                                 )
                                 ? _serviceName.text
                                 : null,
-                            decoration: const InputDecoration(
-                              labelText: 'Service package',
+                            decoration: InputDecoration(
+                              labelText: context.l10n.text('service_package'),
                             ),
                             items: _services
                                 .map(
@@ -1424,8 +1460,8 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
-                            decoration: const InputDecoration(
-                              labelText: 'Price',
+                            decoration: InputDecoration(
+                              labelText: context.l10n.text('price'),
                             ),
                           ),
                         ),
@@ -1434,16 +1470,16 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: _customerName,
-                      decoration: const InputDecoration(
-                        labelText: 'Customer name (optional)',
+                      decoration: InputDecoration(
+                        labelText: context.l10n.text('customer_name_optional'),
                       ),
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: _customerPhone,
                       keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
-                        labelText: 'Customer phone (optional)',
+                      decoration: InputDecoration(
+                        labelText: context.l10n.text('customer_phone_optional'),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -1451,8 +1487,8 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                       controller: _notes,
                       minLines: 2,
                       maxLines: 4,
-                      decoration: const InputDecoration(
-                        labelText: 'Notes (optional)',
+                      decoration: InputDecoration(
+                        labelText: context.l10n.text('notes_optional'),
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -1460,7 +1496,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                       onPressed: _saving || _duplicate ? null : _save,
                       child: _saving
                           ? const CircularProgressIndicator()
-                          : const Text('Add to waiting'),
+                          : Text(context.l10n.text('add_to_waiting')),
                     ),
                   ],
                 ),
@@ -1505,8 +1541,8 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
   late final _staffPin = TextEditingController(
     text: widget.wash['staff_pin']?.toString(),
   );
-  late final _staffPerms = TextEditingController(
-    text: widget.wash['staff_perms']?.toString(),
+  late final Map<String, dynamic> _staffPermissions = _readStaffPermissions(
+    widget.wash['staff_perms'],
   );
   late final _readyMsg = TextEditingController(
     text: widget.wash['custom_ready_msg']?.toString(),
@@ -1551,7 +1587,6 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
       _address,
       _ownerPin,
       _staffPin,
-      _staffPerms,
       _readyMsg,
       _debtMsg,
       _loyaltyTarget,
@@ -1582,9 +1617,7 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
             'staff_pin': _staffPin.text.trim().isEmpty
                 ? null
                 : _staffPin.text.trim(),
-            'staff_perms': _staffPerms.text.trim().isEmpty
-                ? null
-                : _staffPerms.text.trim(),
+            'staff_perms': _staffPermissions,
             'custom_ready_msg': _readyMsg.text,
             'custom_debt_msg': _debtMsg.text,
             'loyalty_target': int.tryParse(_loyaltyTarget.text),
@@ -1594,8 +1627,9 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
           .eq('id', widget.wash['id']);
       widget.onSaved();
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Settings saved.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.text('settings_saved'))),
+        );
       }
     } catch (error) {
       if (mounted) {
@@ -1610,7 +1644,7 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
   Future<void> _captureAndSaveLocation() async {
     setState(() => _capturingLocation = true);
     try {
-      final position = await _captureWashPosition();
+      final position = await _captureWashPosition(context.l10n);
       await widget.client
           .from('washes')
           .update({
@@ -1625,9 +1659,9 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
         _longitude = position.longitude;
       });
       widget.onSaved();
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Wash coordinates saved.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.text('coordinates_saved'))),
+      );
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -1691,13 +1725,13 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
               children: [
                 Expanded(
                   child: Text(
-                    'Wash settings',
+                    context.l10n.text('wash_settings'),
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
                 IconButton(
                   onPressed: _uploadLogo,
-                  tooltip: 'Upload high-resolution logo',
+                  tooltip: context.l10n.text('upload_logo'),
                   icon: const Icon(Icons.add_a_photo_outlined),
                 ),
               ],
@@ -1707,14 +1741,14 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
             Expanded(
               child: ListView(
                 children: [
-                  _settingField(_name, 'Wash name'),
+                  _settingField(_name, context.l10n.text('wash_name')),
                   _settingField(
                     _phone,
-                    'Wash phone',
+                    context.l10n.text('wash_phone'),
                     keyboard: TextInputType.phone,
                   ),
-                  _settingField(_city, 'City'),
-                  _settingField(_address, 'Address'),
+                  _settingField(_city, context.l10n.text('city')),
+                  _settingField(_address, context.l10n.text('address')),
                   OutlinedButton.icon(
                     onPressed: _capturingLocation || _saving
                         ? null
@@ -1725,34 +1759,55 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.my_location),
-                    label: const Text('Capture and save GPS coordinates'),
+                    label: Text(context.l10n.text('save_coordinates')),
                   ),
                   if (_latitude != null && _longitude != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: Text(
-                        'Location: ${_latitude!.toStringAsFixed(6)}, '
-                        '${_longitude!.toStringAsFixed(6)}',
+                        context.l10n
+                            .text('location')
+                            .replaceAll(
+                              '{coordinates}',
+                              '${_latitude!.toStringAsFixed(6)}, '
+                                  '${_longitude!.toStringAsFixed(6)}',
+                            ),
                       ),
                     ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Open'),
+                    title: Text(context.l10n.text('open')),
                     value: _open,
                     onChanged: (value) => setState(() => _open = value),
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Busy'),
+                    title: Text(context.l10n.text('busy')),
                     value: _busy,
                     onChanged: (value) => setState(() => _busy = value),
                   ),
-                  _settingField(_ownerPin, 'Owner PIN'),
-                  _settingField(_staffPin, 'Staff PIN'),
-                  _settingField(
-                    _staffPerms,
-                    'Staff permissions',
-                    hint: 'Comma-separated permissions',
+                  _settingField(_ownerPin, context.l10n.text('owner_pin')),
+                  _settingField(_staffPin, context.l10n.text('staff_pin')),
+                  Text(
+                    context.l10n.text('staff_permissions'),
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  if (_staffPermissions.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(context.l10n.text('staff_permissions_empty')),
+                    ),
+                  ..._staffPermissions.entries.map(
+                    (permission) => SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        _staffPermissionLabel(context, permission.key),
+                      ),
+                      value: permission.value == true,
+                      onChanged: (value) => setState(
+                        () => _staffPermissions[permission.key] = value,
+                      ),
+                    ),
                   ),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1761,7 +1816,7 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
                         flex: 1,
                         child: _settingField(
                           _loyaltyTarget,
-                          'Required washes',
+                          context.l10n.text('required_washes'),
                           keyboard: TextInputType.number,
                         ),
                       ),
@@ -1770,21 +1825,21 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
                         flex: 2,
                         child: _settingField(
                           _loyaltyOffer,
-                          'Reward description',
+                          context.l10n.text('reward_description'),
                         ),
                       ),
                     ],
                   ),
                   _settingField(
                     _readyMsg,
-                    'Ready WhatsApp template',
-                    hint: 'Use {plate}, {name}, {link}, {debt}',
+                    context.l10n.text('ready_whatsapp_template'),
+                    hint: context.l10n.text('whatsapp_template_hint'),
                     maxLines: 3,
                   ),
                   _settingField(
                     _debtMsg,
-                    'Debt WhatsApp template',
-                    hint: 'Use {plate}, {name}, {link}, {debt}',
+                    context.l10n.text('debt_whatsapp_template'),
+                    hint: context.l10n.text('whatsapp_template_hint'),
                     maxLines: 3,
                   ),
                   ServicePackageEditor(
@@ -1799,13 +1854,26 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
               onPressed: _saving || _capturingLocation ? null : _save,
               child: _saving
                   ? const CircularProgressIndicator()
-                  : const Text('Save settings'),
+                  : Text(context.l10n.text('save_settings')),
             ),
           ],
         ),
       ),
     );
   }
+}
+
+Map<String, dynamic> _readStaffPermissions(Object? value) {
+  if (value == null) return {};
+  if (value is Map) return Map<String, dynamic>.from(value);
+  throw const FormatException('staff_perms must be a JSON object.');
+}
+
+String _staffPermissionLabel(BuildContext context, String key) {
+  return switch (key) {
+    'can_delete' => context.l10n.text('staff_permission_can_delete'),
+    _ => key.replaceAll('_', ' '),
+  };
 }
 
 Widget _settingField(
@@ -1866,21 +1934,27 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
     final save = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(service == null ? 'Add wash service' : 'Edit wash service'),
+        title: Text(
+          context.l10n.text(
+            service == null ? 'add_wash_service' : 'edit_wash_service',
+          ),
+        ),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: name,
-                decoration: const InputDecoration(labelText: 'Service name'),
+                decoration: InputDecoration(
+                  labelText: context.l10n.text('service_name'),
+                ),
               ),
               for (final entry in [
-                ('Base price', base),
-                ('Sedan', sedan),
-                ('SUV', suv),
-                ('Pickup', pickup),
-                ('Pickup/delivery fee', fee),
+                (context.l10n.text('base_price'), base),
+                (context.l10n.text('sedan'), sedan),
+                (context.l10n.text('suv'), suv),
+                (context.l10n.text('pickup'), pickup),
+                (context.l10n.text('pickup_delivery_fee'), fee),
               ])
                 TextField(
                   controller: entry.$2,
@@ -1895,11 +1969,11 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.text('cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Save'),
+            child: Text(context.l10n.text('save')),
           ),
         ],
       ),
@@ -1939,9 +2013,9 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
   @override
   Widget build(BuildContext context) => ExpansionTile(
     tilePadding: EdgeInsets.zero,
-    title: const Text('Services & package prices'),
+    title: Text(context.l10n.text('services_package_prices')),
     trailing: IconButton(
-      tooltip: 'Add service',
+      tooltip: context.l10n.text('add_service'),
       onPressed: () => _edit(),
       icon: const Icon(Icons.add),
     ),
@@ -1969,11 +2043,13 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
               for (final service in snapshot.data!)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(service['name']?.toString() ?? 'Service'),
+                  title: Text(
+                    service['name']?.toString() ?? context.l10n.text('service'),
+                  ),
                   subtitle: Text(
-                    'Sedan ${money(service['price_sedan'])} · '
-                    'SUV ${money(service['price_suv'])} · '
-                    'Pickup ${money(service['price_pickup'])}',
+                    '${context.l10n.text('sedan')} ${money(service['price_sedan'])} · '
+                    '${context.l10n.text('suv')} ${money(service['price_suv'])} · '
+                    '${context.l10n.text('pickup')} ${money(service['price_pickup'])}',
                   ),
                   trailing: IconButton(
                     onPressed: () => _edit(service),
@@ -2041,9 +2117,9 @@ class _CashReportsTabState extends State<_CashReportsTab> {
           color: Theme.of(context).colorScheme.surface,
           child: Row(
             children: [
-              _cashTab('Washed Cars', 0),
-              _cashTab('Expenses', 1),
-              _cashTab('Unpaid Debts', 2),
+              _cashTab(context.l10n.text('washed_cars'), 0),
+              _cashTab(context.l10n.text('expenses'), 1),
+              _cashTab(context.l10n.text('unpaid_debts'), 2),
             ],
           ),
         ),
@@ -2125,11 +2201,19 @@ class _CashReportsTabState extends State<_CashReportsTab> {
               spacing: 12,
               runSpacing: 12,
               children: [
-                _statCard('Today', money(sum(today)), '${today.length} cars'),
                 _statCard(
-                  'This month',
+                  context.l10n.text('today'),
+                  money(sum(today)),
+                  context.l10n
+                      .text('cars_count')
+                      .replaceAll('{count}', '${today.length}'),
+                ),
+                _statCard(
+                  context.l10n.text('this_month'),
                   money(sum(month)),
-                  '${month.length} cars',
+                  context.l10n
+                      .text('cars_count')
+                      .replaceAll('{count}', '${month.length}'),
                 ),
               ],
             ),
@@ -2144,7 +2228,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
             FilledButton.icon(
               onPressed: () => _closeDay(today, sum(today)),
               icon: const Icon(Icons.lock_clock),
-              label: const Text('Daily Closing'),
+              label: Text(context.l10n.text('daily_closing')),
             ),
             const SizedBox(height: 14),
             for (final ticket in rows)
@@ -2152,7 +2236,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
                 leading: const Icon(Icons.local_car_wash_outlined),
                 title: Text(
                   '${ticket['plate_number'] ?? '—'} · '
-                  '${ticket['service_name'] ?? 'Wash'}',
+                  '${ticket['service_name'] ?? context.l10n.text('wash')}',
                 ),
                 subtitle: Text(
                   '${shortDate(ticket['completed_at'] ?? ticket['created_at'])} · '
@@ -2183,7 +2267,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
               child: FilledButton.icon(
                 onPressed: _addExpense,
                 icon: const Icon(Icons.add),
-                label: const Text('Add expense'),
+                label: Text(context.l10n.text('add_expense')),
               ),
             ),
           ),
@@ -2193,7 +2277,10 @@ class _CashReportsTabState extends State<_CashReportsTab> {
                 for (final expense in expenses)
                   ListTile(
                     leading: const Icon(Icons.receipt_long_outlined),
-                    title: Text(expense['title']?.toString() ?? 'Expense'),
+                    title: Text(
+                      expense['title']?.toString() ??
+                          context.l10n.text('expense'),
+                    ),
                     subtitle: Text(shortDate(expense['created_at'])),
                     trailing: Text(money(expense['amount'])),
                   ),
@@ -2219,33 +2306,35 @@ class _CashReportsTabState extends State<_CashReportsTab> {
         padding: const EdgeInsets.all(12),
         children: [
           if (debts.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: 64),
-              child: Center(child: Text('No unpaid debts.')),
+            Padding(
+              padding: const EdgeInsets.only(top: 64),
+              child: Center(child: Text(context.l10n.text('no_unpaid_debts'))),
             ),
           for (final ticket in debts)
             Card(
               child: ListTile(
                 title: Text(
                   '${ticket['plate_number'] ?? '—'} · '
-                  '${ticket['customer_name'] ?? 'Customer'}',
+                  '${ticket['customer_name'] ?? context.l10n.text('customer')}',
                 ),
                 subtitle: Text(
-                  'Visit: ${shortDate(ticket['completed_at'] ?? ticket['created_at'])}'
-                  '\n${ticket['service_name'] ?? 'Wash'}',
+                  '${context.l10n.text('visit_date').replaceAll('{date}', shortDate(ticket['completed_at'] ?? ticket['created_at']))}\n${ticket['service_name'] ?? context.l10n.text('wash')}',
                 ),
                 isThreeLine: true,
                 trailing: PopupMenuButton<String>(
-                  tooltip: 'Debt actions',
+                  tooltip: context.l10n.text('debt_actions'),
                   onSelected: (action) {
                     if (action == 'settle') _settleDebt(ticket);
                     if (action == 'whatsapp') _sendDebtReminder(ticket);
                   },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'settle', child: Text('Settle debt')),
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'settle',
+                      child: Text(context.l10n.text('settle_debt')),
+                    ),
                     PopupMenuItem(
                       value: 'whatsapp',
-                      child: Text('WhatsApp reminder'),
+                      child: Text(context.l10n.text('whatsapp_reminder')),
                     ),
                   ],
                 ),
@@ -2289,7 +2378,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(error.toString(), textAlign: TextAlign.center),
-        TextButton(onPressed: retry, child: const Text('Retry')),
+        TextButton(onPressed: retry, child: Text(context.l10n.text('retry'))),
       ],
     ),
   );
@@ -2300,31 +2389,35 @@ class _CashReportsTabState extends State<_CashReportsTab> {
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Add expense'),
+        title: Text(context.l10n.text('add_expense')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: title,
-              decoration: const InputDecoration(labelText: 'Title'),
+              decoration: InputDecoration(
+                labelText: context.l10n.text('title'),
+              ),
             ),
             TextField(
               controller: amount,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              decoration: const InputDecoration(labelText: 'Amount'),
+              decoration: InputDecoration(
+                labelText: context.l10n.text('amount'),
+              ),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.text('cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Save'),
+            child: Text(context.l10n.text('save')),
           ),
         ],
       ),
@@ -2364,20 +2457,24 @@ class _CashReportsTabState extends State<_CashReportsTab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Daily closing'),
+        title: Text(context.l10n.text('daily_closing')),
         content: Text(
-          'Cars: ${tickets.length}\n'
-          'Revenue: ${money(revenue)}\n'
-          'Cash: ${money(cash)} · Card: ${money(card)} · Debt: ${money(debt)}',
+          context.l10n
+              .text('daily_close_summary')
+              .replaceAll('{count}', '${tickets.length}')
+              .replaceAll('{revenue}', money(revenue))
+              .replaceAll('{cash}', money(cash))
+              .replaceAll('{card}', money(card))
+              .replaceAll('{debt}', money(debt)),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.text('cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Close day'),
+            child: Text(context.l10n.text('close_day')),
           ),
         ],
       ),
@@ -2394,14 +2491,20 @@ class _CashReportsTabState extends State<_CashReportsTab> {
         'debt_total': debt,
       });
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Daily closing saved.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.text('daily_closing_saved'))),
+        );
       }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Daily closing was not saved: $error')),
+          SnackBar(
+            content: Text(
+              context.l10n
+                  .text('daily_closing_failed')
+                  .replaceAll('{error}', error.toString()),
+            ),
+          ),
         );
       }
     }
@@ -2411,18 +2514,21 @@ class _CashReportsTabState extends State<_CashReportsTab> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Settle debt'),
+        title: Text(context.l10n.text('settle_debt')),
         content: Text(
-          'Mark ${money(ticket['price'])} for ${ticket['plate_number']} as paid in cash?',
+          context.l10n
+              .text('confirm_settle_debt')
+              .replaceAll('{amount}', money(ticket['price']))
+              .replaceAll('{plate}', ticket['plate_number']?.toString() ?? ''),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.text('cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Settle'),
+            child: Text(context.l10n.text('settle')),
           ),
         ],
       ),
@@ -2468,7 +2574,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
         : Uri.base.replace(queryParameters: {'track': token}).toString();
     final template =
         widget.wash['custom_debt_msg']?.toString() ??
-        'Hello {name}, payment of {debt} for {plate} is pending. {link}';
+        context.l10n.text('debt_message_template');
     final message = template
         .replaceAll('{plate}', ticket['plate_number']?.toString() ?? '')
         .replaceAll('{name}', ticket['customer_name']?.toString() ?? '')
