@@ -290,7 +290,11 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     try {
       await widget.client.rpc(
         'submit_ticket_inquiry',
-        params: {'p_ticket_id': ticket['id'], 'p_message': message.trim()},
+        params: {
+          'p_ticket_id': ticket['id'],
+          'p_message': message.trim(),
+          'p_track_token': ticket['track_token'],
+        },
       );
       if (mounted) {
         ScaffoldMessenger.of(
@@ -317,6 +321,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               'p_ticket_id': ticket['id'],
               'p_rating': rating,
               'p_note': note,
+              'p_track_token': ticket['track_token'],
             },
           );
           await _load();
@@ -1027,12 +1032,20 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
   Timer? _clock;
   final Map<String, Future<String?>> _washPhoneRequests = {};
 
-  Future<Map<String, dynamic>?> _load() => widget.client
-      .from('wash_tickets')
-      .select()
-      .eq('track_token', widget.trackToken)
-      .maybeSingle()
-      .timeout(_initialQueryTimeout);
+  Future<Map<String, dynamic>?> _load() async {
+    final response = await widget.client.rpc(
+      'get_ticket_by_track_token',
+      params: {'p_track_token': widget.trackToken},
+    ).timeout(_initialQueryTimeout);
+
+    if (response is Map<String, dynamic>) {
+      return response;
+    }
+    if (response is List && response.isNotEmpty && response.first is Map) {
+      return Map<String, dynamic>.from(response.first as Map);
+    }
+    return null;
+  }
 
   Future<String?> _loadWashPhone(String washId) async {
     try {
@@ -1219,7 +1232,11 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
     try {
       await widget.client.rpc(
         'submit_ticket_inquiry',
-        params: {'p_ticket_id': ticket['id'], 'p_message': message.trim()},
+        params: {
+          'p_ticket_id': ticket['id'],
+          'p_message': message.trim(),
+          'p_track_token': ticket['track_token'],
+        },
       );
       if (mounted) setState(() => _ticket = _load());
     } catch (error) {
@@ -1272,6 +1289,7 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
                       'p_ticket_id': ticket['id'],
                       'p_rating': rating,
                       'p_note': note.text.trim(),
+                      'p_track_token': ticket['track_token'],
                     },
                   );
                   if (context.mounted) Navigator.pop(context);
