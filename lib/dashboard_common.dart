@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -5,6 +6,35 @@ import 'app_localizations.dart';
 
 const dashboardBlue = Color(0xFF0066FF);
 const dashboardInk = Color(0xFF173B3A);
+
+String normalizePlate(String value) =>
+    value.toUpperCase().replaceAll(RegExp(r'\s+'), '');
+
+class PlateNumberTextInputFormatter extends TextInputFormatter {
+  const PlateNumberTextInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = normalizePlate(newValue.text);
+    int normalizedOffset(int offset) {
+      final boundedOffset = offset.clamp(0, newValue.text.length);
+      return normalizePlate(newValue.text.substring(0, boundedOffset)).length;
+    }
+
+    return newValue.copyWith(
+      text: text,
+      selection: TextSelection(
+        baseOffset: normalizedOffset(newValue.selection.baseOffset),
+        extentOffset: normalizedOffset(newValue.selection.extentOffset),
+        affinity: newValue.selection.affinity,
+        isDirectional: newValue.selection.isDirectional,
+      ),
+    );
+  }
+}
 
 double asDouble(Object? value) {
   if (value is num) return value.toDouble();

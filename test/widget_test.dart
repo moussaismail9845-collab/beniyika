@@ -2,14 +2,72 @@ import 'dart:ui' show Size;
 
 import 'package:beniyika/app_language.dart';
 import 'package:beniyika/app_localizations.dart';
+import 'package:beniyika/dashboard_common.dart';
 import 'package:beniyika/main.dart';
 import 'package:beniyika/owner_dashboard.dart' show CashReportSummary;
+import 'package:flutter/services.dart' show TextEditingValue, TextSelection;
 import 'package:flutter/widgets.dart'
     show Directionality, Locale, TextDirection;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('plate input is uppercased and whitespace is removed', () {
+    expect(normalizePlate(' 34 ab 123 '), '34AB123');
+    final formatted = const PlateNumberTextInputFormatter().formatEditUpdate(
+      TextEditingValue.empty,
+      const TextEditingValue(
+        text: 'ab 12',
+        selection: TextSelection.collapsed(offset: 5),
+      ),
+    );
+    expect(formatted.text, 'AB12');
+    expect(formatted.selection, const TextSelection.collapsed(offset: 4));
+  });
+
+  test(
+    'ticket statuses, payment methods, and owner permissions are localized',
+    () {
+      const keys = [
+        'booked',
+        'waiting',
+        'washing',
+        'ready',
+        'delivered',
+        'cancelled',
+        'active',
+        'trial',
+        'expired',
+        'pending',
+        'in_progress',
+        'resolved',
+        'cash',
+        'card',
+        'debt',
+        'can_discount',
+        'can_view_cash',
+        'not_rated_yet',
+      ];
+      const english = AppLocalizations(Locale('en'));
+
+      for (final locale in AppLocalizations.supportedLocales) {
+        final localizations = AppLocalizations(locale);
+        for (final key in keys) {
+          final label = localizations.text(key);
+          expect(label, isNotEmpty, reason: '$key is missing for $locale');
+          if (locale.languageCode != 'en') {
+            expect(
+              label,
+              isNot(english.text(key)),
+              reason: '$key is not translated for $locale',
+            );
+          }
+        }
+        expect(localizations.text('points'), isNotEmpty);
+      }
+    },
+  );
+
   test(
     'cash report summary includes debt and uses an exclusive date range',
     () {
