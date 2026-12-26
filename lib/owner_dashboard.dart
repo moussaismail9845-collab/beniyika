@@ -2519,14 +2519,27 @@ class _CashReportsTabState extends State<_CashReportsTab> {
         _showClosingExists();
         return;
       }
+      final dayStart = DateTime(now.year, now.month, now.day);
+      final dayEnd = DateTime(now.year, now.month, now.day + 1);
+      final expenses = await widget.client
+          .from('expenses')
+          .select('amount')
+          .eq('wash_id', widget.wash['id'])
+          .gte('created_at', dayStart.toUtc().toIso8601String())
+          .lt('created_at', dayEnd.toUtc().toIso8601String())
+          .timeout(_initialRequestTimeout);
+      final totalExpenses = expenses.fold(
+        0.0,
+        (sum, expense) => sum + asDouble(expense['amount']),
+      );
       final closing = <String, dynamic>{
         'wash_id': widget.wash['id'],
         'closed_at': now.toUtc().toIso8601String(),
-        'total_revenue': revenue,
-        'total_cars': tickets.length,
-        'cash_total': cash,
-        'card_total': card,
-        'debt_total': debt,
+        'total_cash': cash,
+        'total_card': card,
+        'total_debt': debt,
+        'total_expenses': totalExpenses,
+        'cars_count': tickets.length,
       };
       if (_closingDayColumnAvailable == true) {
         closing['closing_day'] = _closingDay(now);
