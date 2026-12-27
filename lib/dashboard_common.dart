@@ -189,6 +189,22 @@ double asDouble(Object? value) {
 String money(Object? amount, {String currency = '₺'}) =>
     '$currency${asDouble(amount).toStringAsFixed(2)}';
 
+String? publicStorageObjectPath(String? url, String bucket) {
+  final uri = Uri.tryParse(url ?? '');
+  if (uri == null || uri.host.isEmpty) return null;
+  final segments = uri.pathSegments;
+  for (var index = 2; index + 3 < segments.length; index++) {
+    if (segments[index - 2] == 'storage' &&
+        segments[index - 1] == 'v1' &&
+        segments[index] == 'object' &&
+        segments[index + 1] == 'public' &&
+        segments[index + 2] == bucket) {
+      return segments.skip(index + 3).join('/');
+    }
+  }
+  return null;
+}
+
 String digitalInvoiceMessage(
   AppLocalizations l10n, {
   required String washName,
