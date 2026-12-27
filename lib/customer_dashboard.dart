@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
@@ -417,16 +418,19 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       if (!mounted) return;
       final result = await showDialog<_AppointmentDraft>(
         context: context,
-        builder: (context) =>
-            _BookAppointmentDialog(wash: wash, services: services),
+        builder: (context) => _BookAppointmentDialog(
+          wash: wash,
+          services: services,
+          user: widget.user,
+        ),
       );
       if (result == null) return;
-      await widget.client.from('wash_tickets').insert({
+      final insertedTicket = await widget.client.from('wash_tickets').insert({
         'wash_id': wash['id'],
         'customer_id': widget.user.id,
         'customer_name':
-            widget.user.userMetadata?['full_name']?.toString() ?? '',
-        'customer_phone': widget.user.userMetadata?['phone']?.toString(),
+            result.customerName,
+        'customer_phone': result.customerPhone,
         'plate_number': result.plate.toUpperCase(),
         'car_info': result.carInfo.isEmpty ? null : result.carInfo,
         if (result.pickupAddress != null)
@@ -437,12 +441,15 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         'status': 'booked',
         'is_appointment': true,
         'scheduled_time': result.scheduledTime.toUtc().toIso8601String(),
-      });
+        'notes': result.notes.isEmpty ? null : result.notes,
+      }).select('track_token').single();
       if (mounted) {
+        final token = insertedTicket['track_token']?.toString() ?? '';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.l10n.text('appointment_booked'))),
         );
-        await _load();
+        if (token.isNotEmpty) await _showTrackingLink(token);
+        if (mounted) await _load();
       }
     } catch (error) {
       if (mounted) {
@@ -450,6 +457,36 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             .showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
+  }
+
+  Future<void> _showTrackingLink(String token) async {
+    final link = Uri.base.replace(queryParameters: {'track': token}).toString();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(dialogContext.l10n.text('tracking_link')),
+        content: SelectableText(link),
+        actions: [
+          TextButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: link));
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+            },
+            icon: const Icon(Icons.copy),
+            label: Text(dialogContext.l10n.text('copy_link')),
+          ),
+          FilledButton.icon(
+            onPressed: () => launchExternal(
+              dialogContext,
+              Uri.https('wa.me', '/', {'text': link}),
+              mode: LaunchMode.externalApplication,
+            ),
+            icon: const Icon(Icons.chat_outlined),
+            label: Text(dialogContext.l10n.text('share_whatsapp')),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -950,28 +987,39 @@ class _ReviewDialogState extends State<_ReviewDialog> {
 class _AppointmentDraft {
   const _AppointmentDraft({
     required this.plate,
+    required this.customerName,
+    required this.customerPhone,
     required this.carInfo,
     required this.pickupAddress,
     required this.carSize,
     required this.serviceName,
     required this.price,
     required this.scheduledTime,
+    required this.notes,
   });
 
   final String plate;
+  final String customerName;
+  final String customerPhone;
   final String carInfo;
   final String? pickupAddress;
   final String carSize;
   final String serviceName;
   final double price;
   final DateTime scheduledTime;
+  final String notes;
 }
 
 class _BookAppointmentDialog extends StatefulWidget {
-  const _BookAppointmentDialog({required this.wash, required this.services});
+  const _BookAppointmentDialog({
+    required this.wash,
+    required this.services,
+    required this.user,
+  });
 
   final Map<String, dynamic> wash;
   final List<Map<String, dynamic>> services;
+  final User user;
 
   @override
   State<_BookAppointmentDialog> createState() => _BookAppointmentDialogState();
@@ -979,13 +1027,26 @@ class _BookAppointmentDialog extends StatefulWidget {
 
 class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
   final _plate = TextEditingController();
+  final _customerName = TextEditingController();
+  final _customerPhone = TextEditingController();
   final _brandModel = TextEditingController();
   final _pickupAddress = TextEditingController();
+  final _notes = TextEditingController();
   String? _size;
   String? _service;
   DateTime? _scheduled;
+  TimeOfDay? _pickupWindowEnd;
+  String? _pickupCoordinates;
   double _price = 0;
   bool _pickupRequested = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _customerName.text =
+        widget.user.userMetadata?['full_name']?.toString() ?? '';
+    _customerPhone.text = widget.user.userMetadata?['phone']?.toString() ?? '';
+  }
 
   double get _pickupDeliveryFee {
     final service = widget.services
@@ -1003,8 +1064,11 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
   @override
   void dispose() {
     _plate.dispose();
+    _customerName.dispose();
+    _customerPhone.dispose();
     _brandModel.dispose();
     _pickupAddress.dispose();
+    _notes.dispose();
     super.dispose();
   }
 
@@ -1039,6 +1103,74 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
     setState(() {
       _scheduled = scheduled;
     });
+  }
+
+  Future<void> _capturePickupLocation() async {
+    try {
+      final locationEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!mounted) return;
+      if (!locationEnabled) {
+        throw StateError(context.l10n.text('location_services_disabled'));
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (!mounted) return;
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        throw StateError(context.l10n.text('location_access_denied'));
+      }
+      final position = await Geolocator.getCurrentPosition().timeout(
+        _locationCallTimeout,
+      );
+      final marks = await Geocoding()
+          .placemarkFromCoordinates(position.latitude, position.longitude)
+          .timeout(_locationCallTimeout);
+      if (!mounted) return;
+      final mark = marks.firstOrNull;
+      final details = [
+        mark?.street,
+        mark?.subLocality,
+        mark?.locality,
+        mark?.postalCode,
+      ].whereType<String>().where((part) => part.trim().isNotEmpty).join(', ');
+      setState(() {
+        _pickupCoordinates =
+            '${position.latitude.toStringAsFixed(6)}, ${position.longitude.toStringAsFixed(6)}';
+        if (details.isNotEmpty) _pickupAddress.text = details;
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+    }
+  }
+
+  Future<void> _pickPickupWindowEnd() async {
+    final start = _scheduled;
+    if (start == null) return;
+    final end = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(start.add(const Duration(hours: 1))),
+    );
+    if (!mounted || end == null) return;
+    final endDateTime = DateTime(
+      start.year,
+      start.month,
+      start.day,
+      end.hour,
+      end.minute,
+    );
+    if (!endDateTime.isAfter(start)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.text('appointment_time_past'))),
+      );
+      return;
+    }
+    setState(() => _pickupWindowEnd = end);
   }
 
   void _updateService(String? name) {
@@ -1085,8 +1217,101 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
             ),
           ),
           const SizedBox(height: 10),
+          TextField(
+            controller: _customerName,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: context.l10n.text('customer_name_optional'),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _customerPhone,
+            keyboardType: TextInputType.phone,
+            decoration: InputDecoration(
+              labelText: context.l10n.text('customer_phone_optional'),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(context.l10n.text('request_pickup')),
+            subtitle: Text(
+              context.l10n
+                  .text('pickup_fee_label')
+                  .replaceAll('{fee}', money(_pickupDeliveryFee)),
+            ),
+            value: _pickupRequested,
+            onChanged: (value) => setState(() => _pickupRequested = value),
+          ),
+          if (_pickupRequested) ...[
+            TextField(
+              controller: _pickupAddress,
+              minLines: 1,
+              maxLines: 2,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: context.l10n.text('pickup_address'),
+                helperText: context.l10n.text('pickup_address_required'),
+              ),
+            ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: _capturePickupLocation,
+                icon: const Icon(Icons.my_location),
+                label: Text(context.l10n.text('capture_coordinates')),
+              ),
+            ),
+          ],
+          OutlinedButton.icon(
+            onPressed: _pickDateTime,
+            icon: const Icon(Icons.schedule),
+            label: Text(
+              _scheduled == null
+                  ? context.l10n.text('choose_appointment_time')
+                  : shortDate(_scheduled),
+            ),
+          ),
+          if (_pickupRequested)
+            OutlinedButton.icon(
+              onPressed: _scheduled == null ? null : _pickPickupWindowEnd,
+              icon: const Icon(Icons.timelapse),
+              label: Text(
+                _pickupWindowEnd == null
+                    ? context.l10n.text('pickup_window_end')
+                    : '${context.l10n.text('pickup_window_end')}: ${_pickupWindowEnd!.format(context)}',
+              ),
+            ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            initialValue: _service,
+            decoration: InputDecoration(
+              labelText: context.l10n.text('service_package'),
+            ),
+            items: widget.services
+                .map(
+                  (row) => DropdownMenuItem<String>(
+                    value: row['name'].toString(),
+                    child: Text(
+                      [
+                        row['name'].toString(),
+                        if (asDouble(row['discount_percent']) > 0)
+                          context.l10n
+                              .text('discount_offer')
+                              .replaceAll(
+                                '{percent}',
+                                percentageText(row['discount_percent']),
+                              ),
+                      ].join(' · '),
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: _updateService,
+          ),
+          const SizedBox(height: 10),
           Autocomplete<String>(
-            optionsBuilder: (value) => carBrandOptions(value.text),
+            optionsBuilder: (value) => carBrandModelOptions(value.text),
             onSelected: (value) => _brandModel.text = value,
             fieldViewBuilder: (context, controller, focusNode, onSubmitted) =>
                 TextField(
@@ -1125,69 +1350,20 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
             },
           ),
           const SizedBox(height: 10),
-          DropdownButtonFormField<String>(
-            initialValue: _service,
+          TextField(
+            controller: _notes,
+            minLines: 2,
+            maxLines: 4,
             decoration: InputDecoration(
-              labelText: context.l10n.text('service'),
+              labelText: context.l10n.text('notes_optional'),
             ),
-            items: widget.services
-                .map(
-                  (row) => DropdownMenuItem<String>(
-                    value: row['name'].toString(),
-                    child: Text(
-                      [
-                        row['name'].toString(),
-                        if (asDouble(row['discount_percent']) > 0)
-                          context.l10n
-                              .text('discount_offer')
-                              .replaceAll(
-                                '{percent}',
-                                percentageText(row['discount_percent']),
-                              ),
-                      ].join(' · '),
-                    ),
-                  ),
-                )
-                .toList(),
-            onChanged: _updateService,
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(context.l10n.text('request_pickup')),
-            subtitle: Text(
-              context.l10n
-                  .text('pickup_fee_label')
-                  .replaceAll('{fee}', money(_pickupDeliveryFee)),
-            ),
-            value: _pickupRequested,
-            onChanged: (value) => setState(() => _pickupRequested = value),
-          ),
-          if (_pickupRequested)
-            TextField(
-              controller: _pickupAddress,
-              minLines: 1,
-              maxLines: 2,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: context.l10n.text('pickup_address'),
-                helperText: context.l10n.text('pickup_address_required'),
-              ),
-            ),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: Text(
               context.l10n
                   .text('price_label')
                   .replaceAll('{price}', money(_displayedPrice)),
-            ),
-          ),
-          OutlinedButton.icon(
-            onPressed: _pickDateTime,
-            icon: const Icon(Icons.schedule),
-            label: Text(
-              _scheduled == null
-                  ? context.l10n.text('choose_appointment_time')
-                  : shortDate(_scheduled),
             ),
           ),
         ],
@@ -1204,12 +1380,16 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
                 _size == null ||
                 _service == null ||
                 _scheduled == null ||
-                _pickupRequested && _pickupAddress.text.trim().isEmpty
+                _customerName.text.trim().isEmpty ||
+                _pickupRequested && _pickupAddress.text.trim().isEmpty ||
+                _pickupRequested && _pickupWindowEnd == null
             ? null
             : () => Navigator.pop(
                 context,
                 _AppointmentDraft(
                   plate: _plate.text.trim().toUpperCase(),
+                  customerName: _customerName.text.trim(),
+                  customerPhone: _customerPhone.text.trim(),
                   carInfo: _brandModel.text.trim(),
                   pickupAddress: _pickupRequested
                       ? _pickupAddress.text.trim()
@@ -1218,6 +1398,13 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
                   serviceName: _service!,
                   price: _displayedPrice,
                   scheduledTime: _scheduled!,
+                  notes: [
+                    if (_pickupCoordinates != null)
+                      'Pickup GPS: $_pickupCoordinates',
+                    if (_pickupWindowEnd != null)
+                      'Pickup window ends: ${_pickupWindowEnd!.format(context)}',
+                    if (_notes.text.trim().isNotEmpty) _notes.text.trim(),
+                  ].join('\n'),
                 ),
               ),
         child: Text(context.l10n.text('book')),
