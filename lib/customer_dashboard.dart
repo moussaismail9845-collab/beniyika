@@ -350,6 +350,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             widget.user.userMetadata?['full_name']?.toString() ?? '',
         'customer_phone': widget.user.userMetadata?['phone']?.toString(),
         'plate_number': result.plate.toUpperCase(),
+        'car_info': result.carInfo.isEmpty ? null : result.carInfo,
         'car_size': result.carSize,
         'service_name': result.serviceName,
         'price': result.price,
@@ -835,6 +836,7 @@ class _ReviewDialogState extends State<_ReviewDialog> {
 class _AppointmentDraft {
   const _AppointmentDraft({
     required this.plate,
+    required this.carInfo,
     required this.carSize,
     required this.serviceName,
     required this.price,
@@ -842,6 +844,7 @@ class _AppointmentDraft {
   });
 
   final String plate;
+  final String carInfo;
   final String carSize;
   final String serviceName;
   final double price;
@@ -860,6 +863,7 @@ class _BookAppointmentDialog extends StatefulWidget {
 
 class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
   final _plate = TextEditingController();
+  final _brandModel = TextEditingController();
   String? _size;
   String? _service;
   DateTime? _scheduled;
@@ -868,6 +872,7 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
   @override
   void dispose() {
     _plate.dispose();
+    _brandModel.dispose();
     super.dispose();
   }
 
@@ -943,6 +948,21 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
             decoration: InputDecoration(
               labelText: context.l10n.text('plate_number'),
             ),
+          ),
+          const SizedBox(height: 10),
+          Autocomplete<String>(
+            optionsBuilder: (value) => carBrandOptions(value.text),
+            onSelected: (value) => _brandModel.text = value,
+            fieldViewBuilder: (context, controller, focusNode, onSubmitted) =>
+                TextField(
+                  controller: controller,
+                  focusNode: focusNode,
+                  decoration: InputDecoration(
+                    labelText: context.l10n.text('car_brand_model'),
+                  ),
+                  onChanged: (value) => _brandModel.text = value,
+                  onSubmitted: (_) => onSubmitted(),
+                ),
           ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
@@ -1021,6 +1041,7 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
                 context,
                 _AppointmentDraft(
                   plate: _plate.text.trim().toUpperCase(),
+                  carInfo: _brandModel.text.trim(),
                   carSize: _size!,
                   serviceName: _service!,
                   price: _price,
