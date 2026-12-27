@@ -23,7 +23,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
   Future<_AdminData> _loadData() async {
     final results = await Future.wait([
-      widget.client.from('washes').select('id,name,city,logo_url,is_open,subscription_status').timeout(_initialQueryTimeout),
+      widget.client
+          .from('washes')
+          .select('id,name,city,phone,logo_url,is_open,subscription_status')
+          .timeout(_initialQueryTimeout),
       widget.client
           .from('wash_complaints')
           .select()
