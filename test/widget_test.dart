@@ -26,6 +26,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('service discounts are rounded to cents and formatted clearly', () {
+    expect(priceAfterDiscount(100, 15), 85);
+    expect(priceAfterDiscount(19.99, 12.5), 17.49);
+    expect(priceAfterDiscount(100, null), 100);
+    expect(priceAfterDiscount(100, 150), 0);
+    expect(percentageText(15), '15');
+    expect(percentageText(12.5), '12.5');
+  });
+
+  test('service discount labels are translated for all supported locales', () {
+    const keys = [
+      'discount_percentage',
+      'discount_offer',
+      'discount_percentage_invalid',
+    ];
+    const english = AppLocalizations(Locale('en'));
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      final localizations = AppLocalizations(locale);
+      for (final key in keys) {
+        final label = localizations.text(key);
+        expect(label, isNotEmpty, reason: '$key is missing for $locale');
+        if (locale.languageCode != 'en') {
+          expect(label, isNot(english.text(key)), reason: '$key for $locale');
+        }
+      }
+    }
+    expect(
+      const AppLocalizations(Locale('en'))
+          .text('discount_offer')
+          .replaceAll('{percent}', '15'),
+      '15% off',
+    );
+  });
+
   test(
     'cash report summary includes debt and uses an exclusive date range',
     () {

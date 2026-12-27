@@ -109,6 +109,21 @@ double asDouble(Object? value) {
 String money(Object? amount, {String currency = '₺'}) =>
     '$currency${asDouble(amount).toStringAsFixed(2)}';
 
+double priceAfterDiscount(Object? price, Object? discountPercent) {
+  final percent = asDouble(discountPercent).clamp(0, 100).toDouble();
+  final discounted = asDouble(price) * (100 - percent) / 100;
+  return (discounted * 100).round() / 100;
+}
+
+String percentageText(Object? value) {
+  final percent = asDouble(value);
+  if (percent == percent.roundToDouble()) return percent.toInt().toString();
+  return percent
+      .toStringAsFixed(2)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
+}
+
 DateTime? dateTime(Object? value) {
   if (value is DateTime) return value;
   if (value is String) return DateTime.tryParse(value)?.toLocal();

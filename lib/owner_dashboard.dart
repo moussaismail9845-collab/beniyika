@@ -1379,7 +1379,10 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
         'pickup' => service['price_pickup'],
         _ => null,
       };
-      _price.text = (bySize ?? service['price'] ?? '').toString();
+      _price.text = priceAfterDiscount(
+        bySize ?? service['price'],
+        service['discount_percent'],
+      ).toStringAsFixed(2);
     }
   }
 
@@ -2062,6 +2065,9 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
     final fee = TextEditingController(
       text: service?['pickup_delivery_fee']?.toString(),
     );
+    final discount = TextEditingController(
+      text: service?['discount_percent']?.toString() ?? '0',
+    );
     final save = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -2086,6 +2092,7 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
                 (context.l10n.text('suv'), suv),
                 (context.l10n.text('pickup'), pickup),
                 (context.l10n.text('pickup_delivery_fee'), fee),
+                (context.l10n.text('discount_percentage'), discount),
               ])
                 TextField(
                   controller: entry.$2,
@@ -2110,33 +2117,51 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
       ),
     );
     if (save == true && name.text.trim().isNotEmpty) {
-      try {
-        final data = {
-          'wash_id': widget.washId,
-          'name': name.text.trim(),
-          'price': asDouble(base.text),
-          'price_sedan': asDouble(sedan.text),
-          'price_suv': asDouble(suv.text),
-          'price_pickup': asDouble(pickup.text),
-          'pickup_delivery_fee': asDouble(fee.text),
-        };
-        if (service == null) {
-          await widget.client.from('wash_services').insert(data);
-        } else {
-          await widget.client
-              .from('wash_services')
-              .update(data)
-              .eq('id', service['id']);
-        }
-        if (mounted) setState(() => _services = _load());
-      } catch (error) {
+      final discountPercent = double.tryParse(discount.text.trim());
+      if (discountPercent == null ||
+          discountPercent < 0 ||
+          discountPercent > 100 ||
+          discountPercent * 100 != (discountPercent * 100).roundToDouble()) {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(error.toString())));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(context.l10n.text('discount_percentage_invalid')),
+            ),
+          );
+        }
+      } else {
+        try {
+          final data = {
+            'wash_id': widget.washId,
+            'name': name.text.trim(),
+            'price': asDouble(base.text),
+            'price_sedan': asDouble(sedan.text),
+            'price_suv': asDouble(suv.text),
+            'price_pickup': asDouble(pickup.text),
+            'pickup_delivery_fee': asDouble(fee.text),
+            if (service == null ||
+                service.containsKey('discount_percent') ||
+                discountPercent > 0)
+              'discount_percent': discountPercent,
+          };
+          if (service == null) {
+            await widget.client.from('wash_services').insert(data);
+          } else {
+            await widget.client
+                .from('wash_services')
+                .update(data)
+                .eq('id', service['id']);
+          }
+          if (mounted) setState(() => _services = _load());
+        } catch (error) {
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(error.toString())));
+          }
         }
       }
     }
-    for (final controller in [name, base, sedan, suv, pickup, fee]) {
+    for (final controller in [name, base, sedan, suv, pickup, fee, discount]) {
       controller.dispose();
     }
   }
@@ -2178,9 +2203,18 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
                     service['name']?.toString() ?? context.l10n.text('service'),
                   ),
                   subtitle: Text(
-                    '${context.l10n.text('sedan')} ${money(service['price_sedan'])} · '
-                    '${context.l10n.text('suv')} ${money(service['price_suv'])} · '
-                    '${context.l10n.text('pickup')} ${money(service['price_pickup'])}',
+                    [
+                      '${context.l10n.text('sedan')} ${money(service['price_sedan'])} · '
+                          '${context.l10n.text('suv')} ${money(service['price_suv'])} · '
+                          '${context.l10n.text('pickup')} ${money(service['price_pickup'])}',
+                      if (asDouble(service['discount_percent']) > 0)
+                        context.l10n
+                            .text('discount_offer')
+                            .replaceAll(
+                              '{percent}',
+                              percentageText(service['discount_percent']),
+                            ),
+                    ].join('\n'),
                   ),
                   trailing: IconButton(
                     onPressed: () => _edit(service),
