@@ -123,7 +123,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
 
   Future<_WashPage> _fetchWashPage(int page) async {
     final search = _washSearchController.text.trim();
-    var query = widget.client.from('washes').select();
+    var query = widget.client.from('washes').select('id,name,city,address,logo_url,phone,is_open,is_busy,rating,rating_count,loyalty_target,loyalty_offer,latitude,lat,location_lat,longitude,lng,location_lng');
     if (!_showAllCities && _city?.trim().isNotEmpty == true) {
       query = query.ilike('city', _city!);
     }
