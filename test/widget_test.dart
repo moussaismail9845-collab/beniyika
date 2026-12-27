@@ -4,7 +4,19 @@ import 'package:beniyika/app_language.dart';
 import 'package:beniyika/app_localizations.dart';
 import 'package:beniyika/dashboard_common.dart';
 import 'package:beniyika/main.dart';
-import 'package:beniyika/owner_dashboard.dart' show CashReportSummary;
+import 'package:beniyika/owner_dashboard.dart'
+    show CashReportSummary, WashNameBanner;
+import 'package:material_ui/material_ui.dart'
+    show
+        AppBar,
+        Center,
+        EdgeInsets,
+        MaterialApp,
+        Padding,
+        PreferredSize,
+        Scaffold,
+        SizedBox,
+        Text;
 import 'package:material_ui/material_ui.dart'
     as material
     show Color, Colors, Theme;
@@ -64,6 +76,68 @@ void main() {
       expect(summary.carsCount, 3);
     },
   );
+
+  testWidgets('wash name banner fits long Turkish names and selects fonts', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 220);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const latinName = 'İstanbul Büyükşehir Belediyesi Oto Yıkama Merkezi';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: AppBar(
+            title: null,
+            bottom: const PreferredSize(
+              preferredSize: Size.fromHeight(72),
+              child: SizedBox(
+                height: 72,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: Center(child: WashNameBanner(name: latinName)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final latinText = tester.widget<Text>(find.text(latinName));
+    expect(latinText.style?.fontFamily, 'PlayfairDisplay');
+    expect(latinText.style?.fontSize, lessThan(28));
+    expect(latinText.maxLines, 2);
+    expect(latinText.style?.color, dashboardGold);
+
+    const arabicName = 'مغسلة النخبة';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: AppBar(
+            title: null,
+            bottom: const PreferredSize(
+              preferredSize: Size.fromHeight(72),
+              child: SizedBox(
+                height: 72,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: Center(child: WashNameBanner(name: arabicName)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester.widget<Text>(find.text(arabicName)).style?.fontFamily,
+      'ReemKufi',
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   test('cash report labels are translated for all supported locales', () {
     const keys = [
