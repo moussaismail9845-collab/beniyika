@@ -137,6 +137,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             appBar: AppBar(
               title: const Text('Beni Yıka'),
               actions: [
+                ChangePasswordAction(client: widget.client),
                 IconButton(
                   tooltip: context.l10n.text('sign_out'),
                   onPressed: widget.client.auth.signOut,
@@ -218,6 +219,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 icon: const Icon(Icons.settings_outlined),
               ),
               const LanguageSwitcher(),
+              ChangePasswordAction(client: widget.client),
               IconButton(
                 tooltip: context.l10n.text('sign_out'),
                 onPressed: widget.client.auth.signOut,
@@ -595,6 +597,7 @@ class _WashSetupFormState extends State<_WashSetupForm> {
         appBar: AppBar(
           title: const Text('Beni Yıka'),
           actions: [
+            ChangePasswordAction(client: widget.client),
             IconButton(
               tooltip: context.l10n.text('sign_out'),
               onPressed: widget.client.auth.signOut,
@@ -620,6 +623,7 @@ class _WashSetupFormState extends State<_WashSetupForm> {
         title: Text(context.l10n.text('setup_wash')),
         actions: [
           const LanguageSwitcher(),
+          ChangePasswordAction(client: widget.client),
           IconButton(
             tooltip: context.l10n.text('sign_out'),
             onPressed: widget.client.auth.signOut,
@@ -1107,6 +1111,7 @@ class _OwnerError extends StatelessWidget {
     appBar: AppBar(
       title: const Text('Beni Yıka'),
       actions: [
+        ChangePasswordAction(client: client),
         IconButton(
           tooltip: context.l10n.text('sign_out'),
           onPressed: client.auth.signOut,

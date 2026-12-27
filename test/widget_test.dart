@@ -16,7 +16,8 @@ import 'package:material_ui/material_ui.dart'
         PreferredSize,
         Scaffold,
         SizedBox,
-        Text;
+        Text,
+        TextFormField;
 import 'package:material_ui/material_ui.dart'
     as material
     show Color, Colors, Theme;
@@ -76,6 +77,64 @@ void main() {
       expect(summary.carsCount, 3);
     },
   );
+
+  test('password recovery labels are translated for every locale', () {
+    const keys = [
+      'forgot_password',
+      'password_reset_sent',
+      'change_password',
+      'recovery_password_title',
+      'new_password',
+      'confirm_new_password',
+      'password_mismatch',
+      'update_password',
+      'password_updated',
+    ];
+    const english = AppLocalizations(Locale('en'));
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      final localizations = AppLocalizations(locale);
+      for (final key in keys) {
+        final label = localizations.text(key);
+        expect(label, isNotEmpty, reason: '$key is missing for $locale');
+        if (locale.languageCode != 'en') {
+          expect(
+            label,
+            isNot(english.text(key)),
+            reason: '$key is not translated for $locale',
+          );
+        }
+      }
+    }
+  });
+
+  testWidgets('password change validates confirmation before updating', (
+    WidgetTester tester,
+  ) async {
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-key',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: [AppLocalizations.delegate],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          appBar: AppBar(actions: [ChangePasswordAction(client: client)]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ChangePasswordAction));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'newpass1');
+    await tester.enterText(find.byType(TextFormField).last, 'newpass2');
+    await tester.tap(find.text('Update password'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Passwords do not match.'), findsOneWidget);
+  });
 
   testWidgets('wash name banner fits long Turkish names and selects fonts', (
     WidgetTester tester,
@@ -234,6 +293,7 @@ void main() {
     expect(find.text('Sign in'), findsOneWidget);
     expect(find.byTooltip('Language'), findsOneWidget);
     expect(find.text('How it works'), findsOneWidget);
+    expect(find.text('Forgot password?'), findsOneWidget);
   });
 
   testWidgets('renders the wide sign-in layout without overflow', (

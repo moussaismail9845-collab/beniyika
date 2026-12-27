@@ -50,6 +50,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           icon: const Icon(Icons.refresh),
         ),
         const LanguageSwitcher(),
+        ChangePasswordAction(client: widget.client),
         IconButton(
           tooltip: context.l10n.text('sign_out'),
           onPressed: widget.client.auth.signOut,
