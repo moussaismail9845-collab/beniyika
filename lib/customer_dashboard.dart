@@ -943,7 +943,10 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
           'pickup' => service['price_pickup'],
           _ => null,
         };
-        _price = asDouble(price ?? service['price']);
+        _price = priceAfterDiscount(
+          price ?? service['price'],
+          service['discount_percent'],
+        );
       }
     });
   }
@@ -1020,7 +1023,18 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
                 .map(
                   (row) => DropdownMenuItem<String>(
                     value: row['name'].toString(),
-                    child: Text(row['name'].toString()),
+                    child: Text(
+                      [
+                        row['name'].toString(),
+                        if (asDouble(row['discount_percent']) > 0)
+                          context.l10n
+                              .text('discount_offer')
+                              .replaceAll(
+                                '{percent}',
+                                percentageText(row['discount_percent']),
+                              ),
+                      ].join(' · '),
+                    ),
                   ),
                 )
                 .toList(),
