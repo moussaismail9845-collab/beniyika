@@ -199,7 +199,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         ),
                         Text(
                           '${context.l10n.text('subscription_plan')}: '
-                          '${wash['subscription_plan'] ?? context.l10n.text('monthly')} · '
+                          '${wash['subscription_plan']?.toString().trim().isNotEmpty == true ? wash['subscription_plan'] : context.l10n.text('plan_not_set')} · '
                           '${subscriptionCurrencyCode(
                             (widget.user.userMetadata?['country_code'] ??
                                     widget.user.userMetadata?['country'])
@@ -224,6 +224,16 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                       3
                                   ? dashboardDebtRed
                                   : dashboardMuted,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        if (wash['subscription_status'] == 'trial' &&
+                            subscriptionDaysRemaining(wash['trial_ends_at']) ==
+                                null)
+                          Text(
+                            context.l10n.text('trial_expiry_missing'),
+                            style: const TextStyle(
+                              color: dashboardDebtRed,
                               fontWeight: FontWeight.w700,
                             ),
                           ),

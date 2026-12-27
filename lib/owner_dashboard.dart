@@ -107,26 +107,20 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     }
     if (wash == null) return null;
     final trialEndsAt = subscriptionTrialEndsAt(wash['trial_ends_at']);
-    if (!widget.isStaff &&
-        wash['subscription_status'] == 'trial' &&
-        trialEndsAt != null &&
-        !trialEndsAt.isAfter(DateTime.now())) {
-      var expiredPersisted = false;
-      try {
+    if (wash['subscription_status'] == 'trial' && trialEndsAt == null) {
+      return {...wash, 'subscription_status': 'trial_expiry_invalid'};
+    }
+    if (!widget.isStaff && wash['subscription_status'] == 'trial') {
+      if (!trialEndsAt.isAfter(DateTime.now())) {
         await widget.client
             .from('washes')
             .update({'subscription_status': 'expired', 'is_active': false})
             .eq('id', wash['id'])
-            .eq('owner_id', widget.user.id);
-        expiredPersisted = true;
-      } catch (_) {
-        expiredPersisted = wash['is_active'] == false;
+            .eq('owner_id', widget.user.id)
+            .select('id')
+            .single();
+        return {...wash, 'subscription_status': 'expired', 'is_active': false};
       }
-      return {
-        ...wash,
-        'subscription_status': 'expired',
-        'is_active': expiredPersisted ? false : wash['is_active'],
-      };
     }
     return wash;
   }
@@ -232,7 +226,11 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         wash['subscription_status'] == 'trial' &&
         trialEndsAt != null &&
         !trialEndsAt.isAfter(DateTime.now());
-    if (wash['subscription_status'] == 'expired' || trialExpired) {
+    final trialExpiryInvalid =
+        wash['subscription_status'] == 'trial_expiry_invalid';
+    if (wash['subscription_status'] == 'expired' ||
+        trialExpired ||
+        trialExpiryInvalid) {
       return Scaffold(
         appBar: AppBar(
           title: Text(wash['name']?.toString() ?? context.l10n.text('wash')),
@@ -249,7 +247,11 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Text(
-              context.l10n.text('subscription_frozen'),
+              context.l10n.text(
+                trialExpiryInvalid
+                    ? 'trial_expiry_missing'
+                    : 'subscription_frozen',
+              ),
               textAlign: TextAlign.center,
             ),
           ),
@@ -368,6 +370,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             _AppointmentsTab(
                               wash: wash,
                               tickets: tickets,
+                              client: widget.client,
                               onChangeStatus: _advance,
                             ),
                             _CashReportsTab(client: widget.client, wash: wash),
@@ -1329,11 +1332,13 @@ class _AppointmentsTab extends StatelessWidget {
   const _AppointmentsTab({
     required this.wash,
     required this.tickets,
+    required this.client,
     required this.onChangeStatus,
   });
 
   final Map<String, dynamic> wash;
   final List<Map<String, dynamic>> tickets;
+  final SupabaseClient client;
   final Future<bool> Function(
     Map<String, dynamic> ticket,
     String status, {
@@ -1476,6 +1481,26 @@ class _AppointmentsTab extends StatelessWidget {
     BuildContext context,
     Map<String, dynamic> ticket,
   ) async {
+    Map<String, dynamic>? vehicle;
+    try {
+      vehicle = await client
+          .from('vehicles')
+          .select('loyalty_points')
+          .eq('wash_id', wash['id'])
+          .eq('plate_number', ticket['plate_number'] ?? '')
+          .maybeSingle();
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    final points = int.tryParse('${vehicle?['loyalty_points'] ?? 0}') ?? 0;
+    final target = int.tryParse('${wash['loyalty_target'] ?? 0}') ?? 0;
+    final loyaltyAvailable = target > 0 && points >= target;
     final method = await showDialog<String>(
       context: context,
       builder: (dialogContext) => SimpleDialog(
@@ -1486,11 +1511,36 @@ class _AppointmentsTab extends StatelessWidget {
               onPressed: () => Navigator.pop(dialogContext, payment),
               child: Text(paymentMethodLabel(dialogContext.l10n, payment)),
             ),
+          if (loyaltyAvailable)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, 'free_loyalty'),
+              child: Text(dialogContext.l10n.text('free_loyalty_reward')),
+            ),
         ],
       ),
     );
     if (method != null && context.mounted) {
-      await onChangeStatus(ticket, 'delivered', paymentMethod: method);
+      final delivered = await onChangeStatus(
+        ticket,
+        'delivered',
+        paymentMethod: method,
+      );
+      if (delivered && context.mounted) {
+        await launchWhatsApp(
+          context,
+          ticket['customer_phone']?.toString() ?? '',
+          digitalInvoiceMessage(
+            context.l10n,
+            washName: wash['name']?.toString() ?? 'Beni Yıka',
+            customerName: ticket['customer_name']?.toString() ?? '',
+            plate: ticket['plate_number']?.toString() ?? '—',
+            serviceName: ticketServiceLabel(ticket),
+            paymentMethod: method,
+            date: shortDate(DateTime.now()),
+            total: money(ticket['price']),
+          ),
+        );
+      }
     }
   }
 }

@@ -130,18 +130,18 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     if (search.isNotEmpty) {
       query = query.ilike('name', '%$search%');
     }
+    final now = DateTime.now().toUtc().toIso8601String();
+    query = query.or(
+      'and(subscription_status.neq.expired,subscription_status.neq.trial),'
+      'subscription_status.is.null,'
+      'and(subscription_status.eq.trial,trial_ends_at.gt.$now)',
+    );
     final rows = await query
         .order('name')
         .order('id')
         .range(page * _washPageSize, page * _washPageSize + _washPageSize)
         .timeout(_initialQueryTimeout);
-    final now = DateTime.now();
-    final washes = rows.cast<Map<String, dynamic>>().where((wash) {
-      if (wash['subscription_status'] == 'expired') return false;
-      if (wash['subscription_status'] != 'trial') return true;
-      final trialEnd = subscriptionTrialEndsAt(wash['trial_ends_at']);
-      return trialEnd == null || trialEnd.isAfter(now);
-    }).toList();
+    final washes = rows.cast<Map<String, dynamic>>();
     return _WashPage(
       washes.take(_washPageSize).toList(),
       washes.length > _washPageSize,
