@@ -888,6 +888,12 @@ class _ActiveBoard extends StatelessWidget {
               _detail(context.l10n.text('price'), money(ticket['price'])),
               _detail(context.l10n.text('customer'), ticket['customer_name']),
               _detail(context.l10n.text('phone'), ticket['customer_phone']),
+              if (ticket['pickup_address']?.toString().trim().isNotEmpty ==
+                  true)
+                _detail(
+                  context.l10n.text('pickup_address'),
+                  ticket['pickup_address'],
+                ),
               _detail(context.l10n.text('notes'), ticket['notes']),
               _detail(context.l10n.text('inquiry'), ticket['customer_inquiry']),
               _detail(

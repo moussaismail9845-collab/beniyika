@@ -247,6 +247,11 @@ String paymentMethodLabel(AppLocalizations l10n, Object? method) =>
       _ =>
         method?.toString().trim().isNotEmpty == true ? method.toString() : '—',
     };
+double pickupTotalPrice(
+  double servicePrice,
+  double pickupDeliveryFee, {
+  required bool pickupRequested,
+}) => servicePrice + (pickupRequested ? pickupDeliveryFee : 0);
 
 DateTime? dateTime(Object? value) {
   if (value is DateTime) return value;

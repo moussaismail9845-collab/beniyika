@@ -351,6 +351,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         'customer_phone': widget.user.userMetadata?['phone']?.toString(),
         'plate_number': result.plate.toUpperCase(),
         'car_info': result.carInfo.isEmpty ? null : result.carInfo,
+        if (result.pickupAddress != null)
+          'pickup_address': result.pickupAddress,
         'car_size': result.carSize,
         'service_name': result.serviceName,
         'price': result.price,
@@ -838,6 +840,7 @@ class _AppointmentDraft {
   const _AppointmentDraft({
     required this.plate,
     required this.carInfo,
+    required this.pickupAddress,
     required this.carSize,
     required this.serviceName,
     required this.price,
@@ -846,6 +849,7 @@ class _AppointmentDraft {
 
   final String plate;
   final String carInfo;
+  final String? pickupAddress;
   final String carSize;
   final String serviceName;
   final double price;
@@ -865,15 +869,31 @@ class _BookAppointmentDialog extends StatefulWidget {
 class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
   final _plate = TextEditingController();
   final _brandModel = TextEditingController();
+  final _pickupAddress = TextEditingController();
   String? _size;
   String? _service;
   DateTime? _scheduled;
   double _price = 0;
+  bool _pickupRequested = false;
+
+  double get _pickupDeliveryFee {
+    final service = widget.services
+        .where((row) => row['name'] == _service)
+        .firstOrNull;
+    return asDouble(service?['pickup_delivery_fee']);
+  }
+
+  double get _displayedPrice => pickupTotalPrice(
+    _price,
+    _pickupDeliveryFee,
+    pickupRequested: _pickupRequested,
+  );
 
   @override
   void dispose() {
     _plate.dispose();
     _brandModel.dispose();
+    _pickupAddress.dispose();
     super.dispose();
   }
 
@@ -1006,12 +1026,34 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
                 .toList(),
             onChanged: _updateService,
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(context.l10n.text('request_pickup')),
+            subtitle: Text(
+              context.l10n
+                  .text('pickup_fee_label')
+                  .replaceAll('{fee}', money(_pickupDeliveryFee)),
+            ),
+            value: _pickupRequested,
+            onChanged: (value) => setState(() => _pickupRequested = value),
+          ),
+          if (_pickupRequested)
+            TextField(
+              controller: _pickupAddress,
+              minLines: 1,
+              maxLines: 2,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: context.l10n.text('pickup_address'),
+                helperText: context.l10n.text('pickup_address_required'),
+              ),
+            ),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: Text(
               context.l10n
                   .text('price_label')
-                  .replaceAll('{price}', money(_price)),
+                  .replaceAll('{price}', money(_displayedPrice)),
             ),
           ),
           OutlinedButton.icon(
@@ -1036,16 +1078,20 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
             _plate.text.trim().isEmpty ||
                 _size == null ||
                 _service == null ||
-                _scheduled == null
+                _scheduled == null ||
+                _pickupRequested && _pickupAddress.text.trim().isEmpty
             ? null
             : () => Navigator.pop(
                 context,
                 _AppointmentDraft(
                   plate: _plate.text.trim().toUpperCase(),
                   carInfo: _brandModel.text.trim(),
+                  pickupAddress: _pickupRequested
+                      ? _pickupAddress.text.trim()
+                      : null,
                   carSize: _size!,
                   serviceName: _service!,
-                  price: _price,
+                  price: _displayedPrice,
                   scheduledTime: _scheduled!,
                 ),
               ),
