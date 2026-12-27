@@ -71,6 +71,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   Timer? _clock;
   int _tab = 0;
   List<Map<String, dynamic>>? _previousTickets;
+  bool _hasPendingBookingAlert = false;
   String? _ticketsStreamWashId;
   Stream<List<Map<String, dynamic>>>? _ticketsStream;
 
@@ -266,30 +267,55 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             ],
           ),
           body: WashDoodleBackground(
-            child: snapshot.hasError
-                ? _OwnerError(
-                    error: snapshot.error!,
-                    onRetry: () => _retryTickets(washId),
-                    client: widget.client,
-                  )
-                : IndexedStack(
-                    index: _tab,
-                    children: [
-                      _ActiveBoard(
-                        wash: wash,
-                        tickets: tickets,
-                        client: widget.client,
-                        onAdd: () => _addTicket(wash),
-                        onChangeStatus: _advance,
+            child: Column(
+              children: [
+                if (_hasPendingBookingAlert)
+                  MaterialBanner(
+                    backgroundColor: dashboardGreen,
+                    content: Text(
+                      context.l10n.text('new_booking_alert'),
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => setState(
+                          () => _hasPendingBookingAlert = false,
+                        ),
+                        child: Text(
+                          context.l10n.text('close'),
+                          style: const TextStyle(color: Colors.white),
+                        ),
                       ),
-                      _AppointmentsTab(
-                        wash: wash,
-                        tickets: tickets,
-                        onChangeStatus: _advance,
-                      ),
-                      _CashReportsTab(client: widget.client, wash: wash),
                     ],
                   ),
+                Expanded(
+                  child: snapshot.hasError
+                      ? _OwnerError(
+                          error: snapshot.error!,
+                          onRetry: () => _retryTickets(washId),
+                          client: widget.client,
+                        )
+                      : IndexedStack(
+                          index: _tab,
+                          children: [
+                            _ActiveBoard(
+                              wash: wash,
+                              tickets: tickets,
+                              client: widget.client,
+                              onAdd: () => _addTicket(wash),
+                              onChangeStatus: _advance,
+                            ),
+                            _AppointmentsTab(
+                              wash: wash,
+                              tickets: tickets,
+                              onChangeStatus: _advance,
+                            ),
+                            _CashReportsTab(client: widget.client, wash: wash),
+                          ],
+                        ),
+                ),
+              ],
+            ),
           ),
           floatingActionButton: _tab == 0
               ? FloatingActionButton.extended(
@@ -337,6 +363,11 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         .toList();
     if (previous == null) return;
     final oldById = {for (final row in previous) row['id'].toString(): row};
+    final hasNewBooking = tickets.any((ticket) {
+      final isNew = oldById[ticket['id'].toString()] == null;
+      return isNew && ticket['status'] == 'booked';
+    });
+    if (hasNewBooking) _hasPendingBookingAlert = true;
     final hasNewEvent = tickets.any(
       (ticket) => isNewOwnerTicketEvent(oldById[ticket['id'].toString()], ticket),
     );
