@@ -16,6 +16,85 @@ const dashboardMuted = Color(0xFF475569);
 const dashboardBlue = dashboardWaitingBlue;
 const dashboardInk = dashboardNavy;
 
+const carBrandSuggestions = <String>[
+  'Acura',
+  'Alfa Romeo',
+  'Aston Martin',
+  'Audi',
+  'Bentley',
+  'BMW',
+  'BYD',
+  'Cadillac',
+  'Chery',
+  'Chevrolet',
+  'Chrysler',
+  'Citroën',
+  'Cupra',
+  'Dacia',
+  'Daewoo',
+  'Daihatsu',
+  'Dodge',
+  'DS Automobiles',
+  'Ferrari',
+  'Fiat',
+  'Ford',
+  'Geely',
+  'Genesis',
+  'GMC',
+  'Honda',
+  'Hummer',
+  'Hyundai',
+  'Infiniti',
+  'Isuzu',
+  'Iveco',
+  'Jaguar',
+  'Jeep',
+  'Kia',
+  'Koenigsegg',
+  'Lamborghini',
+  'Lancia',
+  'Land Rover',
+  'Lexus',
+  'Lincoln',
+  'Lotus',
+  'Lucid',
+  'Maserati',
+  'Mazda',
+  'McLaren',
+  'Mercedes-Benz',
+  'MG',
+  'MINI',
+  'Mitsubishi',
+  'Nissan',
+  'Opel',
+  'Peugeot',
+  'Polestar',
+  'Porsche',
+  'Renault',
+  'Rivian',
+  'Rolls-Royce',
+  'Saab',
+  'SEAT',
+  'Škoda',
+  'Smart',
+  'Subaru',
+  'Suzuki',
+  'Tesla',
+  'Togg',
+  'Tofaş',
+  'Toyota',
+  'Volkswagen',
+  'Volvo',
+];
+
+Iterable<String> carBrandOptions(String input) {
+  final prefix = input.trim().toLowerCase();
+  if (prefix.isEmpty) return const <String>[];
+  return carBrandSuggestions.where(
+    (brand) => brand.toLowerCase().startsWith(prefix),
+  );
+}
+
 Color ticketStatusColor(String status) => switch (status.toLowerCase()) {
   'booked' || 'waiting' => dashboardWaitingBlue,
   'washing' => dashboardWashingPurple,
@@ -109,6 +188,15 @@ double asDouble(Object? value) {
 
 String money(Object? amount, {String currency = '₺'}) =>
     '$currency${asDouble(amount).toStringAsFixed(2)}';
+
+String paymentMethodLabel(AppLocalizations l10n, Object? method) =>
+    switch (method) {
+      'cash' => l10n.text('payment_cash'),
+      'card' => l10n.text('payment_card'),
+      'debt' => l10n.text('payment_debt'),
+      _ =>
+        method?.toString().trim().isNotEmpty == true ? method.toString() : '—',
+    };
 
 DateTime? dateTime(Object? value) {
   if (value is DateTime) return value;

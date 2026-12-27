@@ -27,6 +27,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('password recovery redirect includes the GitHub Pages app path', () {
+    expect(
+      passwordRecoveryRedirectUrl,
+      'https://moussaismail9845-collab.github.io/beniyika/',
+    );
+  });
+
+  test('car-brand suggestions match prefixes and allow unmatched input', () {
+    expect(carBrandOptions('to'), containsAll(['Togg', 'Tofaş', 'Toyota']));
+    expect(carBrandOptions('BMW'), ['BMW']);
+    expect(carBrandOptions('yo'), isEmpty);
+    expect(carBrandOptions('unknown custom brand'), isEmpty);
+  });
+
   test(
     'cash report summary includes debt and uses an exclusive date range',
     () {
@@ -106,6 +120,32 @@ void main() {
         }
       }
     }
+  });
+
+  test('payment method labels are translated for every supported locale', () {
+    const keys = ['payment_cash', 'payment_card', 'payment_debt'];
+    const english = AppLocalizations(Locale('en'));
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      final localizations = AppLocalizations(locale);
+      for (final key in keys) {
+        final label = localizations.text(key);
+        expect(label, isNotEmpty, reason: '$key is missing for $locale');
+        if (locale.languageCode != 'en') {
+          expect(
+            label,
+            isNot(english.text(key)),
+            reason: '$key is not translated for $locale',
+          );
+        }
+      }
+      expect(paymentMethodLabel(localizations, 'cash'), isNotEmpty);
+      expect(paymentMethodLabel(localizations, 'card'), isNotEmpty);
+      expect(paymentMethodLabel(localizations, 'debt'), isNotEmpty);
+    }
+
+    expect(paymentMethodLabel(english, 'unknown'), 'unknown');
+    expect(paymentMethodLabel(english, null), '—');
   });
 
   testWidgets('password change validates confirmation before updating', (

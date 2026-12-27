@@ -13,6 +13,8 @@ import 'owner_dashboard.dart';
 
 const _supabaseUrl = 'https://tpxdqwaftkvkibesglqw.supabase.co';
 const _supabaseKey = 'sb_publishable_Y2ppf6tn3MZm-kAkWJl4Gg_fkFoC2Ei';
+const passwordRecoveryRedirectUrl =
+    'https://moussaismail9845-collab.github.io/beniyika/';
 const _ink = dashboardNavy;
 const _gold = dashboardGold;
 const _requestTimeout = Duration(seconds: 20);
@@ -406,7 +408,7 @@ class _AuthScreenState extends State<AuthScreen> {
     setState(() => _isLoading = true);
     try {
       await widget.client.auth
-          .resetPasswordForEmail(email, redirectTo: Uri.base.origin)
+          .resetPasswordForEmail(email, redirectTo: passwordRecoveryRedirectUrl)
           .timeout(_requestTimeout);
       if (mounted) _showMessage(context.l10n.text('password_reset_sent'));
     } catch (error) {

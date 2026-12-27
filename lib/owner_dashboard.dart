@@ -958,7 +958,7 @@ class _ActiveBoard extends StatelessWidget {
           for (final method in const ['cash', 'card', 'debt'])
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, method),
-              child: Text(method.toUpperCase()),
+              child: Text(paymentMethodLabel(context.l10n, method)),
             ),
           if (loyaltyAvailable)
             SimpleDialogOption(
@@ -1033,6 +1033,11 @@ class _TicketCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final startedAt = switch (status) {
+      'washing' => ticket['started_at'] ?? ticket['created_at'],
+      'ready' => ticket['ready_at'] ?? ticket['created_at'],
+      _ => ticket['created_at'],
+    };
     Widget content = InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
@@ -1072,19 +1077,29 @@ class _TicketCard extends StatelessWidget {
                   const Icon(Icons.check_circle, size: 16, color: Colors.white),
                 const SizedBox(width: 4),
                 Expanded(
-                  child: Text(
-                    '${context.l10n.text(status)}: '
-                    '${elapsedLabel(status == 'washing'
-                        ? ticket['started_at']
-                        : status == 'ready'
-                        ? ticket['ready_at']
-                        : ticket['created_at'], minuteUnit: context.l10n.text('minutes_short'))}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: Colors.white),
+                  child: FittedBox(
+                    alignment: Alignment.centerLeft,
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      context.l10n.text(status),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: const TextStyle(fontSize: 12, color: Colors.white),
+                    ),
                   ),
                 ),
               ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 20),
+              child: Text(
+                elapsedLabel(
+                  startedAt,
+                  minuteUnit: context.l10n.text('minutes_short'),
+                ),
+                maxLines: 1,
+                style: const TextStyle(fontSize: 11, color: Colors.white),
+              ),
             ),
           ],
         ),
@@ -1275,7 +1290,6 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
   final _notes = TextEditingController();
   final _plateFocus = FocusNode();
   List<Map<String, dynamic>> _services = [];
-  List<String> _carOptions = [];
   String? _carSize;
   bool _loading = true;
   bool _saving = false;
@@ -1303,26 +1317,14 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
 
   Future<void> _loadChoices() async {
     try {
-      final results = await Future.wait([
-        widget.client
-            .from('wash_services')
-            .select()
-            .eq('wash_id', widget.wash['id'])
-            .timeout(_initialRequestTimeout),
-        widget.client
-            .from('vehicles')
-            .select('car_brand')
-            .eq('wash_id', widget.wash['id'])
-            .timeout(_initialRequestTimeout),
-      ]);
+      final services = await widget.client
+          .from('wash_services')
+          .select()
+          .eq('wash_id', widget.wash['id'])
+          .timeout(_initialRequestTimeout);
       if (!mounted) return;
       setState(() {
-        _services = (results[0] as List).cast<Map<String, dynamic>>();
-        _carOptions = (results[1] as List)
-            .map((row) => row['car_brand']?.toString().trim() ?? '')
-            .where((value) => value.isNotEmpty)
-            .toSet()
-            .toList();
+        _services = services.cast<Map<String, dynamic>>();
         _loading = false;
       });
     } catch (error) {
@@ -1508,16 +1510,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                     const SizedBox(height: 12),
                     Autocomplete<String>(
                       optionsViewOpenDirection: OptionsViewOpenDirection.up,
-                      optionsBuilder: (value) {
-                        if (value.text.isEmpty) {
-                          return const Iterable<String>.empty();
-                        }
-                        return _carOptions.where(
-                          (option) => option.toLowerCase().contains(
-                            value.text.toLowerCase(),
-                          ),
-                        );
-                      },
+                      optionsBuilder: (value) => carBrandOptions(value.text),
                       onSelected: (value) => _brandModel.text = value,
                       fieldViewBuilder:
                           (context, controller, focusNode, onSubmitted) =>
@@ -2450,7 +2443,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
               ),
               subtitle: Text(
                 '${shortDate(ticket['completed_at'] ?? ticket['created_at'])} · '
-                '${ticket['payment_method'] ?? '—'}',
+                '${paymentMethodLabel(context.l10n, ticket['payment_method'])}',
               ),
               trailing: Text(money(ticket['price'])),
             ),
