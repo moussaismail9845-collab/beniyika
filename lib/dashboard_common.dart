@@ -17,7 +17,6 @@ const dashboardMuted = Color(0xFF475569);
 const dashboardBlue = dashboardWaitingBlue;
 const dashboardInk = dashboardNavy;
 
-<<<<<<< HEAD
 String subscriptionCurrencyCode(String? countryCode) {
   final country = countryCode?.trim().toUpperCase();
   const currencyByCountry = <String, String>{
@@ -91,7 +90,10 @@ int? subscriptionDaysRemaining(Object? value, {DateTime? now}) {
   if (endsAt == null) return null;
   final today = now ?? DateTime.now();
   return DateTime(endsAt.year, endsAt.month, endsAt.day)
-=======
+      .difference(DateTime(today.year, today.month, today.day))
+      .inDays;
+}
+
 enum SubscriptionPlan { monthly, annual }
 
 class SubscriptionQuote {
@@ -130,26 +132,12 @@ DateTime? subscriptionTrialExpiry(Object? createdAt) {
   return created?.add(const Duration(days: subscriptionTrialDays));
 }
 
-int? subscriptionDaysRemaining(Object? expiresAt, {DateTime? now}) {
-  final expiry = dateTime(expiresAt);
-  if (expiry == null) return null;
-  final today = now ?? DateTime.now();
-  return DateTime(expiry.year, expiry.month, expiry.day)
->>>>>>> origin/main
-      .difference(DateTime(today.year, today.month, today.day))
-      .inDays;
-}
-
-<<<<<<< HEAD
-=======
 bool shouldShowSubscriptionExpiryAlert(Object? expiresAt, {DateTime? now}) {
   final remaining = subscriptionDaysRemaining(expiresAt, now: now);
   return remaining != null &&
       remaining >= 0 &&
       remaining <= subscriptionPreExpiryAlertDays;
 }
-
->>>>>>> origin/main
 const carBrandSuggestions = <String>[
   'Acura',
   'Alfa Romeo',

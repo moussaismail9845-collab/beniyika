@@ -90,18 +90,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     super.dispose();
   }
 
-<<<<<<< HEAD
   Future<Map<String, dynamic>?> _loadWash() async {
     final query = widget.client.from('washes').select();
     Map<String, dynamic>? wash;
-=======
-  Future<Map<String, dynamic>?> _loadWash() {
-    final query = widget.client.from('washes').select(
-      'id,owner_id,name,city,address,phone,logo_url,is_open,is_busy,'
-      'latitude,longitude,loyalty_offer,loyalty_target,custom_ready_msg,'
-      'custom_debt_msg,staff_perms,subscription_status',
-    );
->>>>>>> origin/main
     if (widget.isStaff) {
       final washId = widget.staffWashId;
       if (washId == null || washId.isEmpty) return null;
@@ -335,7 +326,6 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           body: WashDoodleBackground(
             child: Column(
               children: [
-<<<<<<< HEAD
                 if (wash['subscription_status'] == 'trial' &&
                     trialDaysLeft != null &&
                     trialDaysLeft >= 0 &&
@@ -349,28 +339,32 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             '{days}',
                             '$trialDaysLeft',
                           ),
-=======
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: _refreshWash,
+                        child: Text(
+                          context.l10n.text('refresh'),
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
                 if (_hasPendingBookingAlert)
                   MaterialBanner(
                     backgroundColor: dashboardGreen,
                     content: Text(
                       context.l10n.text('new_booking_alert'),
->>>>>>> origin/main
                       style: const TextStyle(color: Colors.white),
                     ),
                     actions: [
                       TextButton(
-<<<<<<< HEAD
-                        onPressed: _refreshWash,
-                        child: Text(
-                          context.l10n.text('refresh'),
-=======
                         onPressed: () => setState(
                           () => _hasPendingBookingAlert = false,
                         ),
                         child: Text(
                           context.l10n.text('close'),
->>>>>>> origin/main
                           style: const TextStyle(color: Colors.white),
                         ),
                       ),
@@ -396,10 +390,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             _AppointmentsTab(
                               wash: wash,
                               tickets: tickets,
-<<<<<<< HEAD
                               client: widget.client,
-=======
->>>>>>> origin/main
                               onChangeStatus: _advance,
                             ),
                             _CashReportsTab(client: widget.client, wash: wash),
