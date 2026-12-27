@@ -26,6 +26,36 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('pickup pricing includes the fee only when pickup is requested', () {
+    expect(pickupTotalPrice(90, 15, pickupRequested: false), 90);
+    expect(pickupTotalPrice(90, 15, pickupRequested: true), 105);
+  });
+
+  test('pickup request labels are translated for every locale', () {
+    const keys = [
+      'request_pickup',
+      'pickup_address',
+      'pickup_fee_label',
+      'pickup_address_required',
+    ];
+    const english = AppLocalizations(Locale('en'));
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      final localizations = AppLocalizations(locale);
+      for (final key in keys) {
+        final label = localizations.text(key);
+        expect(label, isNotEmpty, reason: '$key is missing for $locale');
+        if (locale.languageCode != 'en') {
+          expect(
+            label,
+            isNot(english.text(key)),
+            reason: '$key is not translated for $locale',
+          );
+        }
+      }
+    }
+  });
+
   test(
     'cash report summary includes debt and uses an exclusive date range',
     () {

@@ -109,6 +109,12 @@ double asDouble(Object? value) {
 String money(Object? amount, {String currency = '₺'}) =>
     '$currency${asDouble(amount).toStringAsFixed(2)}';
 
+double pickupTotalPrice(
+  double servicePrice,
+  double pickupDeliveryFee, {
+  required bool pickupRequested,
+}) => servicePrice + (pickupRequested ? pickupDeliveryFee : 0);
+
 DateTime? dateTime(Object? value) {
   if (value is DateTime) return value;
   if (value is String) return DateTime.tryParse(value)?.toLocal();
