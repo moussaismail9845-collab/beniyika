@@ -410,6 +410,9 @@ class AppLocalizations {
   static const _dashboardStrings = <String, Map<String, String>>{
     'en': {
       'admin_dashboard': 'Admin dashboard',
+      'payment_cash': 'Cash',
+      'payment_card': 'Card',
+      'payment_debt': 'Debt',
       'refresh': 'Refresh',
       'total_washes': 'Total washes',
       'active': 'Active',
@@ -596,6 +599,9 @@ class AppLocalizations {
     },
     'tr': {
       'admin_dashboard': 'Yönetici paneli',
+      'payment_cash': 'Nakit',
+      'payment_card': 'Kart',
+      'payment_debt': 'Borç',
       'refresh': 'Yenile',
       'total_washes': 'Toplam yıkama',
       'active': 'Aktif',
@@ -780,6 +786,9 @@ class AppLocalizations {
     },
     'ar': {
       'admin_dashboard': 'لوحة تحكم المسؤول',
+      'payment_cash': 'نقداً',
+      'payment_card': 'بطاقة',
+      'payment_debt': 'دين',
       'refresh': 'تحديث',
       'total_washes': 'إجمالي المغاسل',
       'active': 'نشط',
@@ -964,6 +973,9 @@ class AppLocalizations {
     },
     'fr': {
       'admin_dashboard': 'Tableau de bord admin',
+      'payment_cash': 'Espèces',
+      'payment_card': 'Carte',
+      'payment_debt': 'Dette',
       'refresh': 'Actualiser',
       'total_washes': 'Total des stations',
       'active': 'Actif',
@@ -1152,6 +1164,9 @@ class AppLocalizations {
       'location_city_unknown_short': 'Ville introuvable.',
     },
     'de': {
+      'payment_cash': 'Barzahlung',
+      'payment_card': 'Karte',
+      'payment_debt': 'Schuld',
       'appointment_time_past': 'Bitte wählen Sie eine zukünftige Uhrzeit.',
       'daily_closing_exists':
           'Der Tagesabschluss für heute wurde bereits gespeichert.',
@@ -1165,6 +1180,9 @@ class AppLocalizations {
       'net': 'Netto',
     },
     'es': {
+      'payment_cash': 'Efectivo',
+      'payment_card': 'Tarjeta',
+      'payment_debt': 'Deuda',
       'appointment_time_past': 'Elige una hora futura.',
       'daily_closing_exists': 'El cierre diario de hoy ya se guardó.',
       'today': 'Hoy',
@@ -1177,6 +1195,9 @@ class AppLocalizations {
       'net': 'Neto',
     },
     'nl': {
+      'payment_cash': 'Contant',
+      'payment_card': 'Kaart',
+      'payment_debt': 'Schuld',
       'appointment_time_past': 'Kies een tijdstip in de toekomst.',
       'daily_closing_exists': 'De dagafsluiting voor vandaag is al opgeslagen.',
       'today': 'Vandaag',
