@@ -203,6 +203,17 @@ String? publicStorageObjectPath(String? url, String bucket) {
     }
   }
   return null;
+Future<List<Map<String, dynamic>>> fetchAllPages(
+  Future<List<Map<String, dynamic>>> Function(int start, int end) fetchPage, {
+  int pageSize = 500,
+}) async {
+  if (pageSize < 1) throw ArgumentError.value(pageSize, 'pageSize');
+  final rows = <Map<String, dynamic>>[];
+  for (var start = 0; ; start += pageSize) {
+    final page = await fetchPage(start, start + pageSize - 1);
+    rows.addAll(page);
+    if (page.length < pageSize) return rows;
+  }
 }
 
 String digitalInvoiceMessage(
