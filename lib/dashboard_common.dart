@@ -8,6 +8,7 @@ const dashboardNavy = Color(0xFF102A43);
 const dashboardGold = Color(0xFFF2B84B);
 const dashboardGoldText = Color(0xFF795400);
 const dashboardSand = Color(0xFFF5EFE3);
+const dashboardGreen = Color(0xFF176534);
 const dashboardWaitingBlue = Color(0xFF1D4F91);
 const dashboardWashingPurple = Color(0xFF5B2C83);
 const dashboardReadyGreen = Color(0xFF176534);
@@ -15,6 +16,60 @@ const dashboardDebtRed = Color(0xFFA61B1B);
 const dashboardMuted = Color(0xFF475569);
 const dashboardBlue = dashboardWaitingBlue;
 const dashboardInk = dashboardNavy;
+
+enum SubscriptionPlan { monthly, annual }
+
+class SubscriptionQuote {
+  const SubscriptionQuote({
+    required this.currencyCode,
+    required this.symbol,
+  });
+
+  final String currencyCode;
+  final String symbol;
+}
+
+SubscriptionQuote subscriptionQuoteForCountry(String? countryCode) {
+  final country = countryCode?.toUpperCase();
+  if (country == 'TR') {
+    return const SubscriptionQuote(currencyCode: 'TRY', symbol: '₺');
+  }
+  if (country == 'GB') {
+    return const SubscriptionQuote(currencyCode: 'GBP', symbol: '£');
+  }
+  const euroCountries = {
+    'AT', 'BE', 'CY', 'DE', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'IE',
+    'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PT', 'SI', 'SK',
+  };
+  if (euroCountries.contains(country)) {
+    return const SubscriptionQuote(currencyCode: 'EUR', symbol: '€');
+  }
+  return const SubscriptionQuote(currencyCode: 'USD', symbol: '\$');
+}
+
+const subscriptionTrialDays = 14;
+const subscriptionPreExpiryAlertDays = 3;
+
+DateTime? subscriptionTrialExpiry(Object? createdAt) {
+  final created = dateTime(createdAt);
+  return created?.add(const Duration(days: subscriptionTrialDays));
+}
+
+int? subscriptionDaysRemaining(Object? expiresAt, {DateTime? now}) {
+  final expiry = dateTime(expiresAt);
+  if (expiry == null) return null;
+  final today = now ?? DateTime.now();
+  return DateTime(expiry.year, expiry.month, expiry.day)
+      .difference(DateTime(today.year, today.month, today.day))
+      .inDays;
+}
+
+bool shouldShowSubscriptionExpiryAlert(Object? expiresAt, {DateTime? now}) {
+  final remaining = subscriptionDaysRemaining(expiresAt, now: now);
+  return remaining != null &&
+      remaining >= 0 &&
+      remaining <= subscriptionPreExpiryAlertDays;
+}
 
 const carBrandSuggestions = <String>[
   'Acura',
