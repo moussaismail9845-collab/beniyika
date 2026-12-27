@@ -203,6 +203,8 @@ String? publicStorageObjectPath(String? url, String bucket) {
     }
   }
   return null;
+}
+
 Future<List<Map<String, dynamic>>> fetchAllPages(
   Future<List<Map<String, dynamic>>> Function(int start, int end) fetchPage, {
   int pageSize = 500,

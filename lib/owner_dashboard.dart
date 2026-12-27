@@ -100,8 +100,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       widget.client
           .from('wash_tickets')
           .stream(primaryKey: ['id'])
-          .eq('wash_id', washId)
-          .inFilter('status', ['booked', 'waiting', 'washing', 'ready']);
+          .eq('wash_id', washId);
 
   Stream<List<Map<String, dynamic>>> _ticketsStreamFor(String washId) {
     if (_ticketsStreamWashId != washId) {
