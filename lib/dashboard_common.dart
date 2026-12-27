@@ -8,6 +8,7 @@ const dashboardNavy = Color(0xFF102A43);
 const dashboardGold = Color(0xFFF2B84B);
 const dashboardGoldText = Color(0xFF795400);
 const dashboardSand = Color(0xFFF5EFE3);
+const dashboardGreen = Color(0xFF176534);
 const dashboardWaitingBlue = Color(0xFF1D4F91);
 const dashboardWashingPurple = Color(0xFF5B2C83);
 const dashboardReadyGreen = Color(0xFF176534);
@@ -16,6 +17,7 @@ const dashboardMuted = Color(0xFF475569);
 const dashboardBlue = dashboardWaitingBlue;
 const dashboardInk = dashboardNavy;
 
+<<<<<<< HEAD
 String subscriptionCurrencyCode(String? countryCode) {
   final country = countryCode?.trim().toUpperCase();
   const currencyByCountry = <String, String>{
@@ -89,10 +91,65 @@ int? subscriptionDaysRemaining(Object? value, {DateTime? now}) {
   if (endsAt == null) return null;
   final today = now ?? DateTime.now();
   return DateTime(endsAt.year, endsAt.month, endsAt.day)
+=======
+enum SubscriptionPlan { monthly, annual }
+
+class SubscriptionQuote {
+  const SubscriptionQuote({
+    required this.currencyCode,
+    required this.symbol,
+  });
+
+  final String currencyCode;
+  final String symbol;
+}
+
+SubscriptionQuote subscriptionQuoteForCountry(String? countryCode) {
+  final country = countryCode?.toUpperCase();
+  if (country == 'TR') {
+    return const SubscriptionQuote(currencyCode: 'TRY', symbol: '₺');
+  }
+  if (country == 'GB') {
+    return const SubscriptionQuote(currencyCode: 'GBP', symbol: '£');
+  }
+  const euroCountries = {
+    'AT', 'BE', 'CY', 'DE', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'IE',
+    'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PT', 'SI', 'SK',
+  };
+  if (euroCountries.contains(country)) {
+    return const SubscriptionQuote(currencyCode: 'EUR', symbol: '€');
+  }
+  return const SubscriptionQuote(currencyCode: 'USD', symbol: '\$');
+}
+
+const subscriptionTrialDays = 14;
+const subscriptionPreExpiryAlertDays = 3;
+
+DateTime? subscriptionTrialExpiry(Object? createdAt) {
+  final created = dateTime(createdAt);
+  return created?.add(const Duration(days: subscriptionTrialDays));
+}
+
+int? subscriptionDaysRemaining(Object? expiresAt, {DateTime? now}) {
+  final expiry = dateTime(expiresAt);
+  if (expiry == null) return null;
+  final today = now ?? DateTime.now();
+  return DateTime(expiry.year, expiry.month, expiry.day)
+>>>>>>> origin/main
       .difference(DateTime(today.year, today.month, today.day))
       .inDays;
 }
 
+<<<<<<< HEAD
+=======
+bool shouldShowSubscriptionExpiryAlert(Object? expiresAt, {DateTime? now}) {
+  final remaining = subscriptionDaysRemaining(expiresAt, now: now);
+  return remaining != null &&
+      remaining >= 0 &&
+      remaining <= subscriptionPreExpiryAlertDays;
+}
+
+>>>>>>> origin/main
 const carBrandSuggestions = <String>[
   'Acura',
   'Alfa Romeo',
@@ -170,6 +227,39 @@ Iterable<String> carBrandOptions(String input) {
   return carBrandSuggestions.where(
     (brand) => brand.toLowerCase().startsWith(prefix),
   );
+}
+
+const _carModelsByBrand = <String, List<String>>{
+  'Audi': ['A3', 'A4', 'A6', 'Q3', 'Q5', 'Q7'],
+  'BMW': ['1 Series', '3 Series', '5 Series', 'X1', 'X3', 'X5'],
+  'Ford': ['Focus', 'Fiesta', 'Kuga', 'Mondeo', 'Ranger'],
+  'Honda': ['Civic', 'Accord', 'CR-V', 'HR-V'],
+  'Hyundai': ['i20', 'i30', 'Tucson', 'Santa Fe'],
+  'Kia': ['Ceed', 'Sportage', 'Sorento', 'Rio'],
+  'Mercedes-Benz': ['A-Class', 'C-Class', 'E-Class', 'GLA', 'GLC'],
+  'Nissan': ['Qashqai', 'Juke', 'X-Trail', 'Micra'],
+  'Renault': ['Clio', 'Megane', 'Captur', 'Austral'],
+  'Toyota': ['Corolla', 'Yaris', 'Camry', 'RAV4', 'Hilux'],
+  'Volkswagen': ['Golf', 'Polo', 'Passat', 'Tiguan', 'T-Roc'],
+};
+
+Iterable<String> carBrandModelOptions(String input) {
+  final query = input.trim().toLowerCase();
+  if (query.isEmpty) return const <String>[];
+  final separator = query.indexOf(' ');
+  if (separator > 0) {
+    final brandQuery = query.substring(0, separator);
+    final modelQuery = query.substring(separator + 1).trim();
+    final entry = _carModelsByBrand.entries.where(
+      (entry) => entry.key.toLowerCase().startsWith(brandQuery),
+    );
+    return entry.expand(
+      (entry) => entry.value
+          .where((model) => model.toLowerCase().contains(modelQuery))
+          .map((model) => '${entry.key} $model'),
+    );
+  }
+  return carBrandOptions(input);
 }
 
 Color ticketStatusColor(String status) => switch (status.toLowerCase()) {

@@ -76,8 +76,10 @@ class MyApp extends StatelessWidget {
               seedColor: dashboardNavy,
               primary: dashboardNavy,
               onPrimary: Colors.white,
-              secondary: dashboardGold,
-              onSecondary: dashboardNavy,
+              secondary: dashboardGreen,
+              onSecondary: Colors.white,
+              tertiary: dashboardBlue,
+              onTertiary: Colors.white,
               surface: Colors.white,
               onSurface: dashboardNavy,
               error: dashboardDebtRed,
@@ -186,7 +188,7 @@ class MyApp extends StatelessWidget {
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
                 borderSide: const BorderSide(
-                  color: dashboardGoldText,
+                  color: dashboardGreen,
                   width: 2,
                 ),
               ),
@@ -200,6 +202,8 @@ class MyApp extends StatelessWidget {
                 backgroundColor: dashboardNavy,
                 foregroundColor: Colors.white,
                 minimumSize: const Size(48, 48),
+                animationDuration: const Duration(milliseconds: 170),
+                overlayColor: dashboardGreen.withValues(alpha: 0.22),
                 textStyle: TextStyle(
                   fontFamily: fontFamily,
                   fontSize: 16,
@@ -209,9 +213,11 @@ class MyApp extends StatelessWidget {
             ),
             elevatedButtonTheme: ElevatedButtonThemeData(
               style: ElevatedButton.styleFrom(
-                backgroundColor: dashboardNavy,
+                backgroundColor: dashboardBlue,
                 foregroundColor: Colors.white,
                 minimumSize: const Size(48, 48),
+                animationDuration: const Duration(milliseconds: 170),
+                overlayColor: dashboardGreen.withValues(alpha: 0.22),
                 textStyle: TextStyle(
                   fontFamily: fontFamily,
                   fontSize: 16,
@@ -222,8 +228,10 @@ class MyApp extends StatelessWidget {
             outlinedButtonTheme: OutlinedButtonThemeData(
               style: OutlinedButton.styleFrom(
                 foregroundColor: dashboardNavy,
-                side: const BorderSide(color: dashboardNavy, width: 1.5),
+                side: const BorderSide(color: dashboardBlue, width: 1.5),
                 minimumSize: const Size(48, 48),
+                animationDuration: const Duration(milliseconds: 170),
+                overlayColor: dashboardGreen.withValues(alpha: 0.14),
                 textStyle: TextStyle(
                   fontFamily: fontFamily,
                   fontSize: 16,
@@ -235,6 +243,8 @@ class MyApp extends StatelessWidget {
               style: TextButton.styleFrom(
                 foregroundColor: dashboardNavy,
                 minimumSize: const Size(48, 48),
+                animationDuration: const Duration(milliseconds: 170),
+                overlayColor: dashboardGreen.withValues(alpha: 0.14),
                 textStyle: TextStyle(
                   fontFamily: fontFamily,
                   fontSize: 16,
@@ -243,12 +253,12 @@ class MyApp extends StatelessWidget {
               ),
             ),
             floatingActionButtonTheme: const FloatingActionButtonThemeData(
-              backgroundColor: dashboardGold,
-              foregroundColor: dashboardNavy,
+              backgroundColor: dashboardGreen,
+              foregroundColor: Colors.white,
             ),
             navigationBarTheme: NavigationBarThemeData(
               backgroundColor: dashboardNavy,
-              indicatorColor: const Color(0xFF244563),
+              indicatorColor: const Color(0xFF176534),
               labelTextStyle: WidgetStatePropertyAll(
                 TextStyle(
                   fontFamily: fontFamily,
@@ -260,7 +270,7 @@ class MyApp extends StatelessWidget {
               iconTheme: WidgetStateProperty.resolveWith(
                 (states) => IconThemeData(
                   color: states.contains(WidgetState.selected)
-                      ? dashboardGold
+                      ? dashboardGreen
                       : Colors.white,
                   size: 24,
                 ),
@@ -292,9 +302,9 @@ class MyApp extends StatelessWidget {
               ),
             ),
             progressIndicatorTheme: const ProgressIndicatorThemeData(
-              color: dashboardGoldText,
+              color: dashboardBlue,
             ),
-            dividerColor: const Color(0xFF64748B),
+            dividerColor: dashboardBlue,
             useMaterial3: true,
           ),
           home: Uri.base.queryParameters['track']?.isNotEmpty == true

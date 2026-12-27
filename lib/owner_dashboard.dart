@@ -71,6 +71,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   Timer? _clock;
   int _tab = 0;
   List<Map<String, dynamic>>? _previousTickets;
+  bool _hasPendingBookingAlert = false;
   String? _ticketsStreamWashId;
   Stream<List<Map<String, dynamic>>>? _ticketsStream;
 
@@ -89,9 +90,18 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     super.dispose();
   }
 
+<<<<<<< HEAD
   Future<Map<String, dynamic>?> _loadWash() async {
     final query = widget.client.from('washes').select();
     Map<String, dynamic>? wash;
+=======
+  Future<Map<String, dynamic>?> _loadWash() {
+    final query = widget.client.from('washes').select(
+      'id,owner_id,name,city,address,phone,logo_url,is_open,is_busy,'
+      'latitude,longitude,loyalty_offer,loyalty_target,custom_ready_msg,'
+      'custom_debt_msg,staff_perms,subscription_status',
+    );
+>>>>>>> origin/main
     if (widget.isStaff) {
       final washId = widget.staffWashId;
       if (washId == null || washId.isEmpty) return null;
@@ -325,6 +335,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           body: WashDoodleBackground(
             child: Column(
               children: [
+<<<<<<< HEAD
                 if (wash['subscription_status'] == 'trial' &&
                     trialDaysLeft != null &&
                     trialDaysLeft >= 0 &&
@@ -338,13 +349,28 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             '{days}',
                             '$trialDaysLeft',
                           ),
+=======
+                if (_hasPendingBookingAlert)
+                  MaterialBanner(
+                    backgroundColor: dashboardGreen,
+                    content: Text(
+                      context.l10n.text('new_booking_alert'),
+>>>>>>> origin/main
                       style: const TextStyle(color: Colors.white),
                     ),
                     actions: [
                       TextButton(
+<<<<<<< HEAD
                         onPressed: _refreshWash,
                         child: Text(
                           context.l10n.text('refresh'),
+=======
+                        onPressed: () => setState(
+                          () => _hasPendingBookingAlert = false,
+                        ),
+                        child: Text(
+                          context.l10n.text('close'),
+>>>>>>> origin/main
                           style: const TextStyle(color: Colors.white),
                         ),
                       ),
@@ -370,7 +396,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             _AppointmentsTab(
                               wash: wash,
                               tickets: tickets,
+<<<<<<< HEAD
                               client: widget.client,
+=======
+>>>>>>> origin/main
                               onChangeStatus: _advance,
                             ),
                             _CashReportsTab(client: widget.client, wash: wash),
@@ -426,6 +455,11 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         .toList();
     if (previous == null) return;
     final oldById = {for (final row in previous) row['id'].toString(): row};
+    final hasNewBooking = tickets.any((ticket) {
+      final isNew = oldById[ticket['id'].toString()] == null;
+      return isNew && ticket['status'] == 'booked';
+    });
+    if (hasNewBooking) _hasPendingBookingAlert = true;
     final hasNewEvent = tickets.any(
       (ticket) => isNewOwnerTicketEvent(oldById[ticket['id'].toString()], ticket),
     );
@@ -483,6 +517,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         client: widget.client,
         wash: wash,
         onSaved: _refreshWash,
+        canManagePins: !widget.isStaff,
       ),
     );
   }
@@ -1928,11 +1963,13 @@ class WashSettingsSheet extends StatefulWidget {
     required this.client,
     required this.wash,
     required this.onSaved,
+    this.canManagePins = true,
   });
 
   final SupabaseClient client;
   final Map<String, dynamic> wash;
   final VoidCallback onSaved;
+  final bool canManagePins;
 
   @override
   State<WashSettingsSheet> createState() => _WashSettingsSheetState();
@@ -1951,12 +1988,10 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
   late final _address = TextEditingController(
     text: widget.wash['address']?.toString(),
   );
-  late final _ownerPin = TextEditingController(
-    text: widget.wash['owner_pin']?.toString(),
-  );
-  late final _staffPin = TextEditingController(
-    text: widget.wash['staff_pin']?.toString(),
-  );
+  late final _ownerPin = TextEditingController();
+  late final _staffPin = TextEditingController();
+  bool _pinsLoading = false;
+  Object? _pinsLoadError;
   late final Map<String, dynamic> _staffPermissions = _readStaffPermissions(
     widget.wash['staff_perms'],
   );
@@ -1996,6 +2031,34 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
     _longitude = widget.wash['longitude'] == null
         ? null
         : asDouble(widget.wash['longitude']);
+    if (widget.canManagePins) {
+      _pinsLoading = true;
+      unawaited(_loadPins());
+    }
+  }
+
+  Future<void> _loadPins() async {
+    try {
+      final result = await widget.client
+          .rpc('get_wash_pins', params: {'p_wash_id': widget.wash['id']})
+          .timeout(_initialRequestTimeout);
+      if (result is! List || result.isEmpty || result.first is! Map) {
+        throw StateError('Wash PINs were not returned.');
+      }
+      final row = Map<String, dynamic>.from(result.first as Map);
+      if (!mounted) return;
+      setState(() {
+        _ownerPin.text = row['owner_pin']?.toString() ?? '';
+        _staffPin.text = row['staff_pin']?.toString() ?? '';
+        _pinsLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _pinsLoading = false;
+        _pinsLoadError = error;
+      });
+    }
   }
 
   @override
@@ -2018,6 +2081,10 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
   }
 
   Future<void> _save() async {
+    if (widget.canManagePins &&
+        (_pinsLoading || _pinsLoadError != null)) {
+      return;
+    }
     final l10n = context.l10n;
     setState(() => _saving = true);
     String? uploadedLogoPath;
@@ -2053,12 +2120,6 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
         'longitude': _longitude,
         'is_open': _open,
         'is_busy': _busy,
-        'owner_pin': _ownerPin.text.trim().isEmpty
-            ? null
-            : _ownerPin.text.trim(),
-        'staff_pin': _staffPin.text.trim().isEmpty
-            ? null
-            : _staffPin.text.trim(),
         'staff_perms': _staffPermissions,
         'custom_ready_msg': _readyMsg.text,
         'custom_debt_msg': _debtMsg.text,
@@ -2070,6 +2131,16 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
           .from('washes')
           .update(changes)
           .eq('id', widget.wash['id']);
+      if (widget.canManagePins) {
+        await widget.client.rpc(
+          'update_wash_pins',
+          params: {
+            'p_wash_id': widget.wash['id'],
+            'p_owner_pin': _ownerPin.text.trim(),
+            'p_staff_pin': _staffPin.text.trim(),
+          },
+        );
+      }
       databaseUpdated = true;
       if (newLogoUrl != null && mounted) {
         setState(() {
@@ -2237,6 +2308,38 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
                   ),
                   _settingField(_city, context.l10n.text('city')),
                   _settingField(_address, context.l10n.text('address')),
+                  if (widget.canManagePins && _pinsLoading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (widget.canManagePins && _pinsLoadError != null)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(context.l10n.text('operation_error')),
+                      trailing: TextButton(
+                        onPressed: () {
+                          setState(() {
+                            _pinsLoading = true;
+                            _pinsLoadError = null;
+                          });
+                          unawaited(_loadPins());
+                        },
+                        child: Text(context.l10n.text('retry')),
+                      ),
+                    )
+                  else if (widget.canManagePins) ...[
+                    _settingField(
+                      _ownerPin,
+                      context.l10n.text('owner_pin'),
+                      obscureText: true,
+                    ),
+                    _settingField(
+                      _staffPin,
+                      context.l10n.text('staff_pin'),
+                      obscureText: true,
+                    ),
+                  ],
                   OutlinedButton.icon(
                     onPressed: _capturingLocation || _saving
                         ? null
@@ -2337,7 +2440,12 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
             ),
             const SizedBox(height: 8),
             FilledButton(
-              onPressed: _saving || _capturingLocation ? null : _save,
+              onPressed: _saving ||
+                      _capturingLocation ||
+                      (widget.canManagePins &&
+                          (_pinsLoading || _pinsLoadError != null))
+                  ? null
+                  : _save,
               child: _saving
                   ? const CircularProgressIndicator()
                   : Text(context.l10n.text('save_settings')),
@@ -2368,12 +2476,14 @@ Widget _settingField(
   String? hint,
   int maxLines = 1,
   TextInputType? keyboard,
+  bool obscureText = false,
 }) => Padding(
   padding: const EdgeInsets.only(bottom: 10),
   child: TextField(
     controller: controller,
     maxLines: maxLines,
     keyboardType: keyboard,
+    obscureText: obscureText,
     decoration: InputDecoration(labelText: label, hintText: hint),
   ),
 );
