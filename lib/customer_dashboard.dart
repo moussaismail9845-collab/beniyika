@@ -743,7 +743,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               ),
               subtitle: Text(
                 '${shortDate(ticket['completed_at'] ?? ticket['created_at'])}'
-                ' · ${ticket['payment_method'] ?? '—'}',
+                ' · ${paymentMethodLabel(context.l10n, ticket['payment_method'])}',
               ),
               trailing: Text(money(ticket['price'])),
             ),

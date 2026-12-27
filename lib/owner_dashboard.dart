@@ -954,7 +954,7 @@ class _ActiveBoard extends StatelessWidget {
           for (final method in const ['cash', 'card', 'debt'])
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, method),
-              child: Text(method.toUpperCase()),
+              child: Text(paymentMethodLabel(context.l10n, method)),
             ),
           if (loyaltyAvailable)
             SimpleDialogOption(
@@ -1029,6 +1029,11 @@ class _TicketCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final startedAt = switch (status) {
+      'washing' => ticket['started_at'] ?? ticket['created_at'],
+      'ready' => ticket['ready_at'] ?? ticket['created_at'],
+      _ => ticket['created_at'],
+    };
     Widget content = InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
@@ -1068,19 +1073,29 @@ class _TicketCard extends StatelessWidget {
                   const Icon(Icons.check_circle, size: 16, color: Colors.white),
                 const SizedBox(width: 4),
                 Expanded(
-                  child: Text(
-                    '${context.l10n.text(status)}: '
-                    '${elapsedLabel(status == 'washing'
-                        ? ticket['started_at']
-                        : status == 'ready'
-                        ? ticket['ready_at']
-                        : ticket['created_at'], minuteUnit: context.l10n.text('minutes_short'))}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: Colors.white),
+                  child: FittedBox(
+                    alignment: Alignment.centerLeft,
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      context.l10n.text(status),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: const TextStyle(fontSize: 12, color: Colors.white),
+                    ),
                   ),
                 ),
               ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 20),
+              child: Text(
+                elapsedLabel(
+                  startedAt,
+                  minuteUnit: context.l10n.text('minutes_short'),
+                ),
+                maxLines: 1,
+                style: const TextStyle(fontSize: 11, color: Colors.white),
+              ),
             ),
           ],
         ),
@@ -2445,7 +2460,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
               ),
               subtitle: Text(
                 '${shortDate(ticket['completed_at'] ?? ticket['created_at'])} · '
-                '${ticket['payment_method'] ?? '—'}',
+                '${paymentMethodLabel(context.l10n, ticket['payment_method'])}',
               ),
               trailing: Text(money(ticket['price'])),
             ),

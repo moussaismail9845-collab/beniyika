@@ -77,6 +77,32 @@ void main() {
     },
   );
 
+  test('payment method labels are translated for every supported locale', () {
+    const keys = ['payment_cash', 'payment_card', 'payment_debt'];
+    const english = AppLocalizations(Locale('en'));
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      final localizations = AppLocalizations(locale);
+      for (final key in keys) {
+        final label = localizations.text(key);
+        expect(label, isNotEmpty, reason: '$key is missing for $locale');
+        if (locale.languageCode != 'en') {
+          expect(
+            label,
+            isNot(english.text(key)),
+            reason: '$key is not translated for $locale',
+          );
+        }
+      }
+      expect(paymentMethodLabel(localizations, 'cash'), isNotEmpty);
+      expect(paymentMethodLabel(localizations, 'card'), isNotEmpty);
+      expect(paymentMethodLabel(localizations, 'debt'), isNotEmpty);
+    }
+
+    expect(paymentMethodLabel(english, 'unknown'), 'unknown');
+    expect(paymentMethodLabel(english, null), '—');
+  });
+
   testWidgets('wash name banner fits long Turkish names and selects fonts', (
     WidgetTester tester,
   ) async {

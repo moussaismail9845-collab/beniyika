@@ -109,6 +109,15 @@ double asDouble(Object? value) {
 String money(Object? amount, {String currency = '₺'}) =>
     '$currency${asDouble(amount).toStringAsFixed(2)}';
 
+String paymentMethodLabel(AppLocalizations l10n, Object? method) =>
+    switch (method) {
+      'cash' => l10n.text('payment_cash'),
+      'card' => l10n.text('payment_card'),
+      'debt' => l10n.text('payment_debt'),
+      _ =>
+        method?.toString().trim().isNotEmpty == true ? method.toString() : '—',
+    };
+
 DateTime? dateTime(Object? value) {
   if (value is DateTime) return value;
   if (value is String) return DateTime.tryParse(value)?.toLocal();
