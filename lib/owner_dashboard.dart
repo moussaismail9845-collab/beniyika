@@ -184,13 +184,23 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   ticket['is_appointment'] == true,
             )
             .length;
+        final washName = wash['name']?.toString().trim() ?? '';
         return Scaffold(
           appBar: AppBar(
-            title: Text(
-              wash['name']?.toString().trim().isNotEmpty == true
-                  ? wash['name'].toString()
-                  : 'Beni Yıka',
-              overflow: TextOverflow.ellipsis,
+            title: null,
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(72),
+              child: SizedBox(
+                height: 72,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Center(
+                    child: WashNameBanner(
+                      name: washName.isEmpty ? 'Beni Yıka' : washName,
+                    ),
+                  ),
+                ),
+              ),
             ),
             actions: [
               IconButton(
@@ -245,7 +255,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
               ? FloatingActionButton.extended(
                   onPressed: () => _addTicket(wash),
                   icon: const Icon(Icons.add),
-                  label: Text('+ ${context.l10n.text('add_vehicle')}'),
+                  label: Text(context.l10n.text('add_vehicle')),
                 )
               : null,
           bottomNavigationBar: NavigationBar(
@@ -418,6 +428,78 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         ],
       ),
     );
+  }
+}
+
+class WashNameBanner extends StatelessWidget {
+  const WashNameBanner({super.key, required this.name});
+
+  final String name;
+
+  static final _arabicCharacters = RegExp(
+    r'[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]',
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final fontFamily = _arabicCharacters.hasMatch(name)
+        ? 'ReemKufi'
+        : 'PlayfairDisplay';
+    final direction = Directionality.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final fontSize = _fittingFontSize(
+          name,
+          fontFamily,
+          direction,
+          constraints.maxWidth,
+          constraints.maxHeight,
+        );
+        return Text(
+          name,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          style: TextStyle(
+            fontFamily: fontFamily,
+            fontSize: fontSize,
+            fontWeight: FontWeight.w700,
+            height: 1.1,
+            color: dashboardGold,
+          ),
+        );
+      },
+    );
+  }
+
+  double _fittingFontSize(
+    String text,
+    String fontFamily,
+    TextDirection direction,
+    double maxWidth,
+    double maxHeight,
+  ) {
+    for (var size = 28.0; size >= 10; size -= 0.5) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            fontFamily: fontFamily,
+            fontSize: size,
+            fontWeight: FontWeight.w700,
+            height: 1.1,
+          ),
+        ),
+        textDirection: direction,
+        maxLines: 2,
+      )..layout(maxWidth: maxWidth);
+      final fits =
+          !painter.didExceedMaxLines &&
+          painter.height <= maxHeight &&
+          painter.computeLineMetrics().every((line) => line.width <= maxWidth);
+      painter.dispose();
+      if (fits) return size;
+    }
+    return 10;
   }
 }
 
@@ -720,11 +802,18 @@ class _ActiveBoard extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: color, fontWeight: FontWeight.w800),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        color: color,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
                 ),
                 Text('${rows.length}'),
