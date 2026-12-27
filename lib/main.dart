@@ -13,6 +13,8 @@ import 'owner_dashboard.dart';
 
 const _supabaseUrl = 'https://tpxdqwaftkvkibesglqw.supabase.co';
 const _supabaseKey = 'sb_publishable_Y2ppf6tn3MZm-kAkWJl4Gg_fkFoC2Ei';
+const passwordRecoveryRedirectUrl =
+    'https://moussaismail9845-collab.github.io/beniyika/';
 const _ink = dashboardNavy;
 const _gold = dashboardGold;
 const _requestTimeout = Duration(seconds: 20);
@@ -303,8 +305,12 @@ class MyApp extends StatelessWidget {
               : StreamBuilder<AuthState>(
                   stream: client.auth.onAuthStateChange,
                   builder: (context, snapshot) {
+                    final authState = snapshot.data;
+                    if (authState?.event == AuthChangeEvent.passwordRecovery) {
+                      return PasswordRecoveryScreen(client: client);
+                    }
                     final user =
-                        snapshot.data?.session?.user ?? client.auth.currentUser;
+                        authState?.session?.user ?? client.auth.currentUser;
                     if (user != null) {
                       return ProfileScreen(client: client, user: user);
                     }
@@ -386,6 +392,25 @@ class _AuthScreenState extends State<AuthScreen> {
             )
             .timeout(_requestTimeout);
       }
+    } catch (error) {
+      if (mounted) _showMessage(_friendlyError(error));
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _sendPasswordReset() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      _showMessage(context.l10n.text('email_invalid'));
+      return;
+    }
+    setState(() => _isLoading = true);
+    try {
+      await widget.client.auth
+          .resetPasswordForEmail(email, redirectTo: passwordRecoveryRedirectUrl)
+          .timeout(_requestTimeout);
+      if (mounted) _showMessage(context.l10n.text('password_reset_sent'));
     } catch (error) {
       if (mounted) _showMessage(_friendlyError(error));
     } finally {
@@ -635,6 +660,16 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                         ),
                 ),
+                if (!_isSignUp) ...[
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton(
+                      onPressed: _isLoading ? null : _sendPasswordReset,
+                      child: Text(l10n.text('forgot_password')),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -665,6 +700,122 @@ class _AuthScreenState extends State<AuthScreen> {
       ),
     );
   }
+}
+
+class PasswordRecoveryScreen extends StatefulWidget {
+  const PasswordRecoveryScreen({super.key, required this.client});
+
+  final SupabaseClient client;
+
+  @override
+  State<PasswordRecoveryScreen> createState() => _PasswordRecoveryScreenState();
+}
+
+class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _password = TextEditingController();
+  final _confirmation = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    _confirmation.dispose();
+    super.dispose();
+  }
+
+  Future<void> _updatePassword() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final message = context.l10n.text('password_updated');
+    try {
+      await widget.client.auth
+          .updateUser(UserAttributes(password: _password.text))
+          .timeout(_requestTimeout);
+      messenger.showSnackBar(SnackBar(content: Text(message)));
+    } catch (error) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: WashDoodleBackground(
+      child: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          context.l10n.text('recovery_password_title'),
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 20),
+                        TextFormField(
+                          controller: _password,
+                          obscureText: true,
+                          autofillHints: const [AutofillHints.newPassword],
+                          decoration: InputDecoration(
+                            labelText: context.l10n.text('new_password'),
+                          ),
+                          validator: (value) =>
+                              value == null || value.length < 6
+                              ? context.l10n.text('password_short')
+                              : null,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _confirmation,
+                          obscureText: true,
+                          autofillHints: const [AutofillHints.newPassword],
+                          decoration: InputDecoration(
+                            labelText: context.l10n.text(
+                              'confirm_new_password',
+                            ),
+                          ),
+                          validator: (value) => value != _password.text
+                              ? context.l10n.text('password_mismatch')
+                              : null,
+                          onFieldSubmitted: (_) => _updatePassword(),
+                        ),
+                        const SizedBox(height: 20),
+                        FilledButton(
+                          onPressed: _saving ? null : _updatePassword,
+                          child: _saving
+                              ? const SizedBox.square(
+                                  dimension: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Text(context.l10n.text('update_password')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _FieldLabel extends StatelessWidget {

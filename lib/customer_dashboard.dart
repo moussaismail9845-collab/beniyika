@@ -386,6 +386,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             icon: const Icon(Icons.my_location),
           ),
           const LanguageSwitcher(),
+          ChangePasswordAction(client: widget.client),
           IconButton(
             tooltip: context.l10n.text('sign_out'),
             onPressed: widget.client.auth.signOut,

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'app_localizations.dart';
@@ -258,6 +259,120 @@ Future<void> launchWhatsApp(
     'text': message,
   });
   await launchExternal(context, uri, mode: LaunchMode.externalApplication);
+}
+
+class ChangePasswordAction extends StatelessWidget {
+  const ChangePasswordAction({super.key, required this.client});
+
+  final SupabaseClient client;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: context.l10n.text('change_password'),
+    onPressed: () => showDialog<void>(
+      context: context,
+      builder: (context) => _ChangePasswordDialog(client: client),
+    ),
+    icon: const Icon(Icons.lock_outline),
+  );
+}
+
+class _ChangePasswordDialog extends StatefulWidget {
+  const _ChangePasswordDialog({required this.client});
+
+  final SupabaseClient client;
+
+  @override
+  State<_ChangePasswordDialog> createState() => _ChangePasswordDialogState();
+}
+
+class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _password = TextEditingController();
+  final _confirmation = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    _confirmation.dispose();
+    super.dispose();
+  }
+
+  Future<void> _updatePassword() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final l10n = context.l10n;
+    try {
+      await widget.client.auth
+          .updateUser(UserAttributes(password: _password.text))
+          .timeout(const Duration(seconds: 20));
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.text('password_updated'))),
+      );
+    } catch (error) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(context.l10n.text('change_password')),
+    content: Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextFormField(
+            controller: _password,
+            obscureText: true,
+            autofillHints: const [AutofillHints.newPassword],
+            decoration: InputDecoration(
+              labelText: context.l10n.text('new_password'),
+            ),
+            validator: (value) => value == null || value.length < 6
+                ? context.l10n.text('password_short')
+                : null,
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _confirmation,
+            obscureText: true,
+            autofillHints: const [AutofillHints.newPassword],
+            decoration: InputDecoration(
+              labelText: context.l10n.text('confirm_new_password'),
+            ),
+            validator: (value) => value != _password.text
+                ? context.l10n.text('password_mismatch')
+                : null,
+            onFieldSubmitted: (_) => _updatePassword(),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: _saving ? null : () => Navigator.of(context).pop(),
+        child: Text(context.l10n.text('cancel')),
+      ),
+      FilledButton(
+        onPressed: _saving ? null : _updatePassword,
+        child: _saving
+            ? const SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Text(context.l10n.text('update_password')),
+      ),
+    ],
+  );
 }
 
 class WashLogo extends StatelessWidget {
