@@ -100,7 +100,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       widget.client
           .from('wash_tickets')
           .stream(primaryKey: ['id'])
-          .eq('wash_id', washId);
+          .eq('wash_id', washId)
+          .inFilter('status', ['booked', 'waiting', 'washing', 'ready']);
 
   Stream<List<Map<String, dynamic>>> _ticketsStreamFor(String washId) {
     if (_ticketsStreamWashId != washId) {
@@ -2312,28 +2313,32 @@ class _CashReportsTabState extends State<_CashReportsTab> {
   late Future<List<Map<String, dynamic>>> _tickets = _loadTickets();
   late Future<List<Map<String, dynamic>>> _expenses = _loadExpenses();
 
-  Future<List<Map<String, dynamic>>> _loadTickets() async {
-    final rows = await widget.client
-        .from('wash_tickets')
-        .select()
-        .eq('wash_id', widget.wash['id'])
-        .eq('status', 'delivered')
-        .order('completed_at', ascending: false)
-        .limit(500)
-        .timeout(_initialRequestTimeout);
-    return rows;
-  }
+  Future<List<Map<String, dynamic>>> _loadTickets() =>
+      fetchAllPages((start, end) async {
+        final rows = await widget.client
+            .from('wash_tickets')
+            .select()
+            .eq('wash_id', widget.wash['id'])
+            .eq('status', 'delivered')
+            .order('completed_at', ascending: false)
+            .order('id')
+            .range(start, end)
+            .timeout(_initialRequestTimeout);
+        return rows.cast<Map<String, dynamic>>();
+      });
 
-  Future<List<Map<String, dynamic>>> _loadExpenses() async {
-    final rows = await widget.client
-        .from('expenses')
-        .select()
-        .eq('wash_id', widget.wash['id'])
-        .order('created_at', ascending: false)
-        .limit(200)
-        .timeout(_initialRequestTimeout);
-    return rows;
-  }
+  Future<List<Map<String, dynamic>>> _loadExpenses() =>
+      fetchAllPages((start, end) async {
+        final rows = await widget.client
+            .from('expenses')
+            .select()
+            .eq('wash_id', widget.wash['id'])
+            .order('created_at', ascending: false)
+            .order('id')
+            .range(start, end)
+            .timeout(_initialRequestTimeout);
+        return rows.cast<Map<String, dynamic>>();
+      });
 
   Future<void> _refresh() async {
     setState(() {

@@ -27,6 +27,38 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('server-side pagination collects every report page', () async {
+    final requestedRanges = <(int, int)>[];
+    final rows = await fetchAllPages((start, end) async {
+      requestedRanges.add((start, end));
+      final length = start >= 1201
+          ? 0
+          : (1201 - start).clamp(0, end - start + 1).toInt();
+      return List.generate(length, (index) => {'id': start + index});
+    });
+
+    expect(rows, hasLength(1201));
+    expect(requestedRanges, [(0, 499), (500, 999), (1000, 1499)]);
+  });
+
+  test('wash search and pagination controls are translated everywhere', () {
+    const keys = ['search_washes', 'previous_page', 'next_page'];
+    const english = AppLocalizations(Locale('en'));
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l10n = AppLocalizations(locale);
+      for (final key in keys) {
+        expect(
+          l10n.text(key),
+          isNotEmpty,
+          reason: '$key is missing for $locale',
+        );
+        if (locale.languageCode != 'en') {
+          expect(l10n.text(key), isNot(english.text(key)));
+        }
+      }
+    }
+  });
+
   test('digital invoice includes payment and ticket details', () {
     final invoice = digitalInvoiceMessage(
       const AppLocalizations(Locale('tr')),

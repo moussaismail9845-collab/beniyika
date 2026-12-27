@@ -11,6 +11,14 @@ import 'dashboard_common.dart';
 
 const _initialQueryTimeout = Duration(seconds: 20);
 const _locationCallTimeout = Duration(seconds: 15);
+const _washPageSize = 12;
+
+class _WashPage {
+  const _WashPage(this.rows, this.hasMore);
+
+  final List<Map<String, dynamic>> rows;
+  final bool hasMore;
+}
 
 class CustomerDashboard extends StatefulWidget {
   const CustomerDashboard({
@@ -28,6 +36,7 @@ class CustomerDashboard extends StatefulWidget {
 
 class _CustomerDashboardState extends State<CustomerDashboard> {
   List<Map<String, dynamic>> _washes = [];
+  final _washSearchController = TextEditingController();
   List<Map<String, dynamic>> _tickets = [];
   Set<String> _favorites = {};
   Position? _position;
@@ -38,6 +47,11 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   bool _showAllCities = false;
   int _tab = 0;
   Timer? _clock;
+  Timer? _washSearchDebounce;
+  int _washPage = 0;
+  int _washRequestId = 0;
+  bool _hasMoreWashes = false;
+  bool _loadingWashes = false;
 
   @override
   void initState() {
@@ -51,6 +65,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   @override
   void dispose() {
     _clock?.cancel();
+    _washSearchDebounce?.cancel();
+    _washSearchController.dispose();
     super.dispose();
   }
 
@@ -59,9 +75,10 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       _loading = true;
       _loadError = null;
     });
+    final requestId = ++_washRequestId;
     try {
       final results = await Future.wait([
-        widget.client.from('washes').select().timeout(_initialQueryTimeout),
+        _fetchWashPage(0),
         widget.client
             .from('wash_tickets')
             .select()
@@ -76,8 +93,14 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             .timeout(_initialQueryTimeout),
       ]);
       if (!mounted) return;
+      final washPage = results[0] as _WashPage;
       setState(() {
-        _washes = (results[0] as List).cast<Map<String, dynamic>>();
+        if (requestId == _washRequestId) {
+          _washes = washPage.rows;
+          _washPage = 0;
+          _hasMoreWashes = washPage.hasMore;
+          _loadingWashes = false;
+        }
         _tickets = (results[1] as List).cast<Map<String, dynamic>>();
         _favorites = (results[2] as List)
             .map((row) => row['wash_id']?.toString() ?? '')
@@ -96,6 +119,55 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       }
     }
     unawaited(_detectLocation());
+  }
+
+  Future<_WashPage> _fetchWashPage(int page) async {
+    final search = _washSearchController.text.trim();
+    var query = widget.client.from('washes').select();
+    if (!_showAllCities && _city?.trim().isNotEmpty == true) {
+      query = query.ilike('city', _city!);
+    }
+    if (search.isNotEmpty) {
+      query = query.ilike('name', '%$search%');
+    }
+    final rows = await query
+        .order('name')
+        .order('id')
+        .range(page * _washPageSize, page * _washPageSize + _washPageSize)
+        .timeout(_initialQueryTimeout);
+    final washes = rows.cast<Map<String, dynamic>>();
+    return _WashPage(
+      washes.take(_washPageSize).toList(),
+      washes.length > _washPageSize,
+    );
+  }
+
+  Future<void> _loadWashPage(int page) async {
+    final requestId = ++_washRequestId;
+    setState(() => _loadingWashes = true);
+    try {
+      final result = await _fetchWashPage(page);
+      if (!mounted || requestId != _washRequestId) return;
+      setState(() {
+        _washes = result.rows;
+        _washPage = page;
+        _hasMoreWashes = result.hasMore;
+        _loadingWashes = false;
+      });
+    } catch (error) {
+      if (mounted && requestId == _washRequestId) {
+        setState(() => _loadingWashes = false);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  void _searchWashes(String _) {
+    _washSearchDebounce?.cancel();
+    _washSearchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) _loadWashPage(0);
+    });
   }
 
   Future<void> _detectLocation() async {
@@ -138,13 +210,16 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
           .timeout(_locationCallTimeout);
       final place = placemarks.firstOrNull;
       if (!mounted) return;
+      final detectedCity = place?.locality ?? place?.subAdministrativeArea;
+      final cityChanged = detectedCity != _city;
       setState(() {
         _position = position;
-        _city = place?.locality ?? place?.subAdministrativeArea;
+        _city = detectedCity;
         _locationMessage = _city == null
             ? context.l10n.text('location_city_unknown')
             : null;
       });
+      if (cityChanged && !_showAllCities) unawaited(_loadWashPage(0));
     } catch (error) {
       if (mounted) setState(() => _locationMessage = error.toString());
     }
@@ -470,10 +545,22 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               ),
               Switch(
                 value: _showAllCities,
-                onChanged: (value) => setState(() => _showAllCities = value),
+                onChanged: (value) {
+                  setState(() => _showAllCities = value);
+                  _loadWashPage(0);
+                },
               ),
             ],
           ),
+          TextField(
+            controller: _washSearchController,
+            onChanged: _searchWashes,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              labelText: context.l10n.text('search_washes'),
+            ),
+          ),
+          if (_loadingWashes) const LinearProgressIndicator(),
           if (_locationMessage != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -483,6 +570,27 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               ),
             ),
           for (final wash in _visibleWashes) _washCard(wash),
+          if (_washes.isNotEmpty || _washPage > 0)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: context.l10n.text('previous_page'),
+                  onPressed: _washPage > 0 && !_loadingWashes
+                      ? () => _loadWashPage(_washPage - 1)
+                      : null,
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Text('${_washPage + 1}'),
+                IconButton(
+                  tooltip: context.l10n.text('next_page'),
+                  onPressed: _hasMoreWashes && !_loadingWashes
+                      ? () => _loadWashPage(_washPage + 1)
+                      : null,
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
           if (_visibleWashes.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 40),
