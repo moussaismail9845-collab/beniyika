@@ -109,6 +109,40 @@ double asDouble(Object? value) {
 String money(Object? amount, {String currency = '₺'}) =>
     '$currency${asDouble(amount).toStringAsFixed(2)}';
 
+String digitalInvoiceMessage(
+  AppLocalizations l10n, {
+  required String washName,
+  required String customerName,
+  required String plate,
+  required String serviceName,
+  required String paymentMethod,
+  required String date,
+  required String total,
+}) {
+  final payment = switch (paymentMethod) {
+    'cash' => l10n.text('invoice_payment_cash'),
+    'card' => l10n.text('invoice_payment_card'),
+    'debt' => l10n.text('invoice_payment_debt'),
+    'free_loyalty' => l10n.text('invoice_payment_loyalty'),
+    _ => paymentMethod,
+  };
+  return l10n
+      .text('invoice_message_template')
+      .replaceAll('{wash}', washName)
+      .replaceAll(
+        '{customer}',
+        customerName.trim().isEmpty ? l10n.text('customer') : customerName,
+      )
+      .replaceAll('{plate}', plate)
+      .replaceAll(
+        '{service}',
+        serviceName.trim().isEmpty ? l10n.text('wash_service') : serviceName,
+      )
+      .replaceAll('{payment}', payment)
+      .replaceAll('{date}', date)
+      .replaceAll('{total}', total);
+}
+
 DateTime? dateTime(Object? value) {
   if (value is DateTime) return value;
   if (value is String) return DateTime.tryParse(value)?.toLocal();
