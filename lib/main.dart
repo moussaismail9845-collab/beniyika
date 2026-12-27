@@ -8,12 +8,13 @@ import 'app_localizations.dart';
 import 'app_language.dart';
 import 'admin_dashboard.dart';
 import 'customer_dashboard.dart';
+import 'dashboard_common.dart';
 import 'owner_dashboard.dart';
 
 const _supabaseUrl = 'https://tpxdqwaftkvkibesglqw.supabase.co';
 const _supabaseKey = 'sb_publishable_Y2ppf6tn3MZm-kAkWJl4Gg_fkFoC2Ei';
-const _ink = Color(0xFF173B3A);
-const _teal = Color(0xFF178F83);
+const _ink = dashboardNavy;
+const _gold = dashboardGold;
 const _requestTimeout = Duration(seconds: 20);
 const _profileQueryTimeout = Duration(seconds: 5);
 const _profileRoles = {'admin', 'owner', 'staff', 'customer'};
@@ -43,72 +44,275 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final deviceLocale = WidgetsBinding.instance.platformDispatcher.locale;
     return ValueListenableBuilder<Locale?>(
       valueListenable: selectedAppLocale,
-      builder: (context, locale, child) => MaterialApp(
-        title: 'Beni Yıka',
-        locale: locale,
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: [
-          AppLocalizations.delegate,
-          ...GlobalMaterialLocalizations.delegates,
-          fl.GlobalWidgetsLocalizations.delegate,
-        ],
-        localeResolutionCallback: (deviceLocale, supportedLocales) {
-          for (final supported in supportedLocales) {
-            if (supported.languageCode == deviceLocale?.languageCode) {
-              return supported;
+      builder: (context, locale, child) {
+        final fontFamily = (locale ?? deviceLocale).languageCode == 'ar'
+            ? 'Cairo'
+            : 'Montserrat';
+        return MaterialApp(
+          title: 'Beni Yıka',
+          locale: locale,
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+            fl.GlobalWidgetsLocalizations.delegate,
+          ],
+          localeResolutionCallback: (deviceLocale, supportedLocales) {
+            for (final supported in supportedLocales) {
+              if (supported.languageCode == deviceLocale?.languageCode) {
+                return supported;
+              }
             }
-          }
-          return const Locale('tr');
-        },
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: _teal,
-            primary: _teal,
-            surface: Colors.white,
-          ),
-          scaffoldBackgroundColor: const Color(0xFFF3F7F5),
-          useMaterial3: true,
-          inputDecorationTheme: InputDecorationTheme(
-            filled: true,
-            fillColor: const Color(0xFFF6F8F7),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 17,
+            return const Locale('tr');
+          },
+          debugShowCheckedModeBanner: false,
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: dashboardNavy,
+              primary: dashboardNavy,
+              onPrimary: Colors.white,
+              secondary: dashboardGold,
+              onSecondary: dashboardNavy,
+              surface: Colors.white,
+              onSurface: dashboardNavy,
+              error: dashboardDebtRed,
+              onError: Colors.white,
             ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide.none,
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: Color(0xFFE7ECE9)),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: _teal, width: 1.5),
-            ),
-          ),
-        ),
-        home: Uri.base.queryParameters['track']?.isNotEmpty == true
-            ? PublicTrackingScreen(
-                client: client,
-                trackToken: Uri.base.queryParameters['track']!,
-              )
-            : StreamBuilder<AuthState>(
-                stream: client.auth.onAuthStateChange,
-                builder: (context, snapshot) {
-                  final user =
-                      snapshot.data?.session?.user ?? client.auth.currentUser;
-                  if (user != null) {
-                    return ProfileScreen(client: client, user: user);
-                  }
-                  return AuthScreen(client: client);
-                },
+            scaffoldBackgroundColor: dashboardSand,
+            fontFamily: fontFamily,
+            textTheme:
+                TextTheme(
+                  displayLarge: const TextStyle(
+                    fontSize: 38,
+                    fontWeight: FontWeight.w800,
+                  ),
+                  headlineLarge: const TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                  ),
+                  headlineMedium: const TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
+                  ),
+                  headlineSmall: const TextStyle(
+                    fontSize: 25,
+                    fontWeight: FontWeight.w800,
+                  ),
+                  titleLarge: const TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.w800,
+                  ),
+                  titleMedium: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  titleSmall: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  bodyLarge: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  bodyMedium: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  bodySmall: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  labelLarge: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  labelMedium: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  labelSmall: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ).apply(
+                  fontFamily: fontFamily,
+                  bodyColor: dashboardNavy,
+                  displayColor: dashboardNavy,
+                ),
+            appBarTheme: AppBarTheme(
+              backgroundColor: dashboardNavy,
+              foregroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              titleTextStyle: TextStyle(
+                fontFamily: fontFamily,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
               ),
-      ),
+            ),
+            cardTheme: CardThemeData(
+              color: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              elevation: 2,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+              ),
+            ),
+            inputDecorationTheme: InputDecorationTheme(
+              filled: true,
+              fillColor: Colors.white,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 18,
+              ),
+              labelStyle: const TextStyle(
+                color: dashboardNavy,
+                fontWeight: FontWeight.w700,
+              ),
+              hintStyle: const TextStyle(color: dashboardMuted),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: dashboardMuted, width: 1),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: dashboardMuted, width: 1),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(
+                  color: dashboardGoldText,
+                  width: 2,
+                ),
+              ),
+              errorStyle: const TextStyle(
+                color: dashboardDebtRed,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            filledButtonTheme: FilledButtonThemeData(
+              style: FilledButton.styleFrom(
+                backgroundColor: dashboardNavy,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(48, 48),
+                textStyle: TextStyle(
+                  fontFamily: fontFamily,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            elevatedButtonTheme: ElevatedButtonThemeData(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: dashboardNavy,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(48, 48),
+                textStyle: TextStyle(
+                  fontFamily: fontFamily,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            outlinedButtonTheme: OutlinedButtonThemeData(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: dashboardNavy,
+                side: const BorderSide(color: dashboardNavy, width: 1.5),
+                minimumSize: const Size(48, 48),
+                textStyle: TextStyle(
+                  fontFamily: fontFamily,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            textButtonTheme: TextButtonThemeData(
+              style: TextButton.styleFrom(
+                foregroundColor: dashboardNavy,
+                minimumSize: const Size(48, 48),
+                textStyle: TextStyle(
+                  fontFamily: fontFamily,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            floatingActionButtonTheme: const FloatingActionButtonThemeData(
+              backgroundColor: dashboardGold,
+              foregroundColor: dashboardNavy,
+            ),
+            navigationBarTheme: NavigationBarThemeData(
+              backgroundColor: dashboardNavy,
+              indicatorColor: const Color(0xFF244563),
+              labelTextStyle: WidgetStatePropertyAll(
+                TextStyle(
+                  fontFamily: fontFamily,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              iconTheme: WidgetStateProperty.resolveWith(
+                (states) => IconThemeData(
+                  color: states.contains(WidgetState.selected)
+                      ? dashboardGold
+                      : Colors.white,
+                  size: 24,
+                ),
+              ),
+            ),
+            dialogTheme: DialogThemeData(
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              titleTextStyle: TextStyle(
+                fontFamily: fontFamily,
+                color: dashboardNavy,
+                fontSize: 23,
+                fontWeight: FontWeight.w800,
+              ),
+              contentTextStyle: TextStyle(
+                fontFamily: fontFamily,
+                color: dashboardNavy,
+                fontSize: 16,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            snackBarTheme: SnackBarThemeData(
+              backgroundColor: dashboardNavy,
+              contentTextStyle: TextStyle(
+                fontFamily: fontFamily,
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            progressIndicatorTheme: const ProgressIndicatorThemeData(
+              color: dashboardGoldText,
+            ),
+            dividerColor: const Color(0xFF64748B),
+            useMaterial3: true,
+          ),
+          home: Uri.base.queryParameters['track']?.isNotEmpty == true
+              ? PublicTrackingScreen(
+                  client: client,
+                  trackToken: Uri.base.queryParameters['track']!,
+                )
+              : StreamBuilder<AuthState>(
+                  stream: client.auth.onAuthStateChange,
+                  builder: (context, snapshot) {
+                    final user =
+                        snapshot.data?.session?.user ?? client.auth.currentUser;
+                    if (user != null) {
+                      return ProfileScreen(client: client, user: user);
+                    }
+                    return AuthScreen(client: client);
+                  },
+                ),
+        );
+      },
     );
   }
 }
@@ -209,67 +413,72 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth >= 900;
-            return Stack(
-              children: [
-                SingleChildScrollView(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: wide ? 32 : 20,
-                    vertical: wide ? 64 : 56,
-                  ),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1050),
-                      child: Container(
-                        clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(28),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x14173B3A),
-                              blurRadius: 40,
-                              offset: Offset(0, 18),
-                            ),
-                          ],
-                        ),
-                        child: wide
-                            ? Row(
-                                children: [
-                                  Expanded(flex: 5, child: _buildForm()),
-                                  const Expanded(
-                                    flex: 4,
-                                    child: _WelcomePanel(),
-                                  ),
-                                ],
-                              )
-                            : Column(
-                                children: [const _CompactBrand(), _buildForm()],
+      body: WashDoodleBackground(
+        child: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 900;
+              return Stack(
+                children: [
+                  SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: wide ? 32 : 20,
+                      vertical: wide ? 64 : 56,
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1050),
+                        child: Container(
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(28),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x14102A43),
+                                blurRadius: 40,
+                                offset: Offset(0, 18),
                               ),
+                            ],
+                          ),
+                          child: wide
+                              ? Row(
+                                  children: [
+                                    Expanded(flex: 5, child: _buildForm()),
+                                    const Expanded(
+                                      flex: 4,
+                                      child: _WelcomePanel(),
+                                    ),
+                                  ],
+                                )
+                              : Column(
+                                  children: [
+                                    const _CompactBrand(),
+                                    _buildForm(),
+                                  ],
+                                ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-                PositionedDirectional(
-                  top: 4,
-                  end: 8,
-                  child: Row(
-                    children: [
-                      TextButton.icon(
-                        onPressed: () => _showGuide(context),
-                        icon: const Icon(Icons.help_outline),
-                        label: Text(context.l10n.text('guide')),
-                      ),
-                      const LanguageSwitcher(),
-                    ],
+                  PositionedDirectional(
+                    top: 4,
+                    end: 8,
+                    child: Row(
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => _showGuide(context),
+                          icon: const Icon(Icons.help_outline),
+                          label: Text(context.l10n.text('guide')),
+                        ),
+                        const LanguageSwitcher(),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -295,7 +504,7 @@ class _AuthScreenState extends State<AuthScreen> {
             _isSignUp
                 ? l10n.text('signup_subtitle')
                 : l10n.text('login_subtitle'),
-            style: const TextStyle(color: Color(0xFF788781), fontSize: 14),
+            style: const TextStyle(color: dashboardMuted, fontSize: 16),
           ),
           const SizedBox(height: 26),
           Form(
@@ -403,7 +612,8 @@ class _AuthScreenState extends State<AuthScreen> {
                   onPressed: _isLoading ? null : _submit,
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(54),
-                    backgroundColor: _teal,
+                    backgroundColor: _gold,
+                    foregroundColor: _ink,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -435,7 +645,7 @@ class _AuthScreenState extends State<AuthScreen> {
             children: [
               Text(
                 l10n.text(_isSignUp ? 'have_account' : 'no_account'),
-                style: const TextStyle(color: Color(0xFF788781)),
+                style: const TextStyle(color: dashboardMuted),
               ),
               TextButton(
                 onPressed: _isLoading
@@ -470,7 +680,7 @@ class _FieldLabel extends StatelessWidget {
         label,
         style: const TextStyle(
           color: _ink,
-          fontSize: 13,
+          fontSize: 15,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -506,28 +716,28 @@ class _RoleOption extends StatelessWidget {
           duration: const Duration(milliseconds: 160),
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
           decoration: BoxDecoration(
-            color: selected ? const Color(0xFFEAF6F3) : Colors.white,
+            color: selected ? const Color(0xFFFFF2D1) : Colors.white,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: selected ? _teal : const Color(0xFFE7ECE9),
+              color: selected ? dashboardGoldText : dashboardMuted,
               width: selected ? 1.5 : 1,
             ),
           ),
           child: Column(
             children: [
-              Icon(icon, size: 22, color: selected ? _teal : _ink),
+              Icon(icon, size: 24, color: selected ? dashboardGoldText : _ink),
               const SizedBox(height: 5),
               Text(
                 title,
                 style: const TextStyle(
                   color: _ink,
                   fontWeight: FontWeight.w700,
-                  fontSize: 13,
+                  fontSize: 15,
                 ),
               ),
               Text(
                 subtitle,
-                style: const TextStyle(color: Color(0xFF788781), fontSize: 10),
+                style: const TextStyle(color: dashboardMuted, fontSize: 14),
               ),
             ],
           ),
@@ -562,7 +772,7 @@ class _WelcomePanel extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
-          colors: [Color(0xFF1FA293), Color(0xFF126C66)],
+          colors: [dashboardNavy, Color(0xFF244563)],
         ),
       ),
       child: Column(
@@ -579,7 +789,7 @@ class _WelcomePanel extends StatelessWidget {
             ),
             child: const Icon(
               Icons.water_drop_outlined,
-              color: Colors.white,
+              color: dashboardGold,
               size: 36,
             ),
           ),
@@ -599,20 +809,20 @@ class _WelcomePanel extends StatelessWidget {
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.84),
               height: 1.8,
-              fontSize: 15,
+              fontSize: 16,
             ),
           ),
           const SizedBox(height: 78),
           Row(
             children: [
-              const Icon(Icons.check_circle, color: Color(0xFFA6E5CC)),
+              const Icon(Icons.check_circle, color: dashboardGold),
               const SizedBox(width: 10),
               Flexible(
                 child: Text(
                   l10n.text('brand_bullet'),
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.92),
-                    fontSize: 13,
+                    fontSize: 16,
                   ),
                 ),
               ),
@@ -638,12 +848,12 @@ class _BrandMark extends StatelessWidget {
           height: 42,
           width: 42,
           decoration: BoxDecoration(
-            color: dark ? const Color(0xFFE7F5F1) : Colors.white,
+            color: dark ? const Color(0xFFFFF2D1) : Colors.white,
             borderRadius: BorderRadius.circular(14),
           ),
           child: Icon(
             Icons.water_drop_rounded,
-            color: dark ? _teal : const Color(0xFF168578),
+            color: dashboardGoldText,
             size: 24,
           ),
         ),
@@ -652,7 +862,7 @@ class _BrandMark extends StatelessWidget {
           'Beni Yıka',
           style: TextStyle(
             color: dark ? _ink : Colors.white,
-            fontSize: 21,
+            fontSize: 22,
             fontWeight: FontWeight.w800,
           ),
         ),
@@ -750,7 +960,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           title: const Text('Beni Yıka'),
           actions: const [LanguageSwitcher()],
         ),
-        body: Center(child: Text(context.l10n.text('unknown_role'))),
+        body: WashDoodleBackground(
+          child: Center(child: Text(context.l10n.text('unknown_role'))),
+        ),
       ),
     };
   }

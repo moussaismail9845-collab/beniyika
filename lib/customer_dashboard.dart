@@ -392,27 +392,29 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _loadError != null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(_loadError.toString(), textAlign: TextAlign.center),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      onPressed: _load,
-                      icon: const Icon(Icons.refresh),
-                      label: Text(context.l10n.text('retry')),
-                    ),
-                  ],
+      body: WashDoodleBackground(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _loadError != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_loadError.toString(), textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: _load,
+                        icon: const Icon(Icons.refresh),
+                        label: Text(context.l10n.text('retry')),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            )
-          : IndexedStack(index: _tab, children: [_discover(), _history()]),
+              )
+            : IndexedStack(index: _tab, children: [_discover(), _history()]),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (index) => setState(() => _tab = index),
@@ -462,7 +464,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               ),
               Text(
                 context.l10n.text('all_cities'),
-                style: const TextStyle(fontSize: 12),
+                style: const TextStyle(fontSize: 14),
               ),
               Switch(
                 value: _showAllCities,
@@ -475,7 +477,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
                 _locationMessage!,
-                style: const TextStyle(color: Colors.black54, fontSize: 12),
+                style: const TextStyle(color: dashboardMuted, fontSize: 14),
               ),
             ),
           for (final wash in _visibleWashes) _washCard(wash),
@@ -496,7 +498,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         .firstOrNull;
     final completed = status == 'delivered';
     return Card(
-      color: const Color(0xFFEAF2FF),
+      color: ticketStatusColor(status),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -504,15 +506,24 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
           children: [
             Row(
               children: [
-                const Icon(Icons.local_car_wash, color: dashboardBlue),
+                const Icon(Icons.local_car_wash, color: Colors.white),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     '${wash?['name'] ?? context.l10n.text('wash')} · ${ticket['plate_number'] ?? ''}',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
-                Text(status.toUpperCase()),
+                Text(
+                  context.l10n.text(status),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -520,6 +531,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               '${ticket['service_name'] ?? context.l10n.text('wash')} · '
               '${money(ticket['price'])} · '
               '${completed ? context.l10n.text('completed') : context.l10n.text('stage_duration').replaceAll('{duration}', elapsedLabel(ticket['started_at'] ?? ticket['created_at'], minuteUnit: context.l10n.text('minutes_short')))}',
+              style: const TextStyle(color: Colors.white),
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -527,12 +539,20 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               children: [
                 OutlinedButton.icon(
                   onPressed: () => _inquire(ticket),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: dashboardNavy,
+                  ),
                   icon: const Icon(Icons.chat_bubble_outline),
                   label: Text(context.l10n.text('inquire_add_note')),
                 ),
                 if (completed && ticket['rating'] == null)
                   FilledButton.icon(
                     onPressed: () => _review(ticket),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: dashboardGold,
+                      foregroundColor: dashboardNavy,
+                    ),
                     icon: const Icon(Icons.star_outline),
                     label: Text(context.l10n.text('rate_wash')),
                   ),
@@ -1033,10 +1053,12 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
   final Map<String, Future<String?>> _washPhoneRequests = {};
 
   Future<Map<String, dynamic>?> _load() async {
-    final response = await widget.client.rpc(
-      'get_ticket_by_track_token',
-      params: {'p_track_token': widget.trackToken},
-    ).timeout(_initialQueryTimeout);
+    final response = await widget.client
+        .rpc(
+          'get_ticket_by_track_token',
+          params: {'p_track_token': widget.trackToken},
+        )
+        .timeout(_initialQueryTimeout);
 
     if (response is Map<String, dynamic>) {
       return response;
@@ -1067,10 +1089,7 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
   Future<String?> _washPhoneFor(Map<String, dynamic> ticket) {
     final washId = ticket['wash_id']?.toString();
     if (washId == null || washId.isEmpty) return Future.value(null);
-    return _washPhoneRequests.putIfAbsent(
-      washId,
-      () => _loadWashPhone(washId),
-    );
+    return _washPhoneRequests.putIfAbsent(washId, () => _loadWashPhone(washId));
   }
 
   @override
@@ -1093,27 +1112,29 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
       title: Text(context.l10n.text('public_wash_tracking')),
       actions: const [LanguageSwitcher()],
     ),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620),
-        child: FutureBuilder<Map<String, dynamic>?>(
-          future: _ticket,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return _trackingMessage(snapshot.error.toString());
-            }
-            if (snapshot.connectionState != ConnectionState.done &&
-                !snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final ticket = snapshot.data;
-            if (ticket == null) {
-              return _trackingMessage(
-                context.l10n.text('tracking_link_not_found'),
-              );
-            }
-            return _trackingCard(ticket);
-          },
+    body: WashDoodleBackground(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: FutureBuilder<Map<String, dynamic>?>(
+            future: _ticket,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return _trackingMessage(snapshot.error.toString());
+              }
+              if (snapshot.connectionState != ConnectionState.done &&
+                  !snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final ticket = snapshot.data;
+              if (ticket == null) {
+                return _trackingMessage(
+                  context.l10n.text('tracking_link_not_found'),
+                );
+              }
+              return _trackingCard(ticket);
+            },
+          ),
         ),
       ),
     ),
@@ -1129,6 +1150,7 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Card(
+        color: ticketStatusColor(status),
         child: Padding(
           padding: const EdgeInsets.all(22),
           child: Column(
@@ -1137,13 +1159,15 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
             children: [
               Text(
                 '${ticket['plate_number'] ?? '—'} · ${ticket['car_info'] ?? ''}',
-                style: Theme.of(context).textTheme.headlineSmall,
+                style: Theme.of(context).textTheme.headlineSmall
+                    ?.copyWith(color: Colors.white),
               ),
               const SizedBox(height: 14),
               Text(
                 context.l10n
                     .text('status_label')
-                    .replaceAll('{status}', status.toUpperCase()),
+                    .replaceAll('{status}', context.l10n.text(status)),
+                style: const TextStyle(color: Colors.white),
               ),
               Text(
                 context.l10n
@@ -1152,14 +1176,20 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
                       '{service}',
                       ticket['service_name']?.toString() ?? '—',
                     ),
+                style: const TextStyle(color: Colors.white),
               ),
               Text(
                 '${context.l10n.text('stage_time')}: '
                 '${elapsedLabel(stageStarted, minuteUnit: context.l10n.text('minutes_short'))}',
+                style: const TextStyle(color: Colors.white),
               ),
               const SizedBox(height: 14),
               OutlinedButton.icon(
                 onPressed: () => _sendInquiry(ticket),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: dashboardNavy,
+                ),
                 icon: const Icon(Icons.chat),
                 label: Text(context.l10n.text('inquire_add_note')),
               ),
@@ -1178,6 +1208,10 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
                         context,
                         Uri(scheme: 'tel', path: phone),
                       ),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: dashboardNavy,
+                      ),
                       icon: const Icon(Icons.call),
                       label: Text(context.l10n.text('call')),
                     );
@@ -1186,6 +1220,10 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
               if (status == 'delivered' && ticket['rating'] == null)
                 FilledButton.icon(
                   onPressed: () => _rate(ticket),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: dashboardGold,
+                    foregroundColor: dashboardNavy,
+                  ),
                   icon: const Icon(Icons.star),
                   label: Text(context.l10n.text('rate_wash')),
                 ),
