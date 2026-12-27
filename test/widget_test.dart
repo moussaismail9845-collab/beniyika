@@ -26,6 +26,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('car-brand suggestions match prefixes and allow unmatched input', () {
+    expect(carBrandOptions('to'), containsAll(['Togg', 'Tofaş', 'Toyota']));
+    expect(carBrandOptions('BMW'), ['BMW']);
+    expect(carBrandOptions('yo'), isEmpty);
+    expect(carBrandOptions('unknown custom brand'), isEmpty);
+  });
+
   test(
     'cash report summary includes debt and uses an exclusive date range',
     () {

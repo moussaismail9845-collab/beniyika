@@ -1285,7 +1285,6 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
   final _notes = TextEditingController();
   final _plateFocus = FocusNode();
   List<Map<String, dynamic>> _services = [];
-  List<String> _carOptions = [];
   String? _carSize;
   bool _loading = true;
   bool _saving = false;
@@ -1313,26 +1312,14 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
 
   Future<void> _loadChoices() async {
     try {
-      final results = await Future.wait([
-        widget.client
-            .from('wash_services')
-            .select()
-            .eq('wash_id', widget.wash['id'])
-            .timeout(_initialRequestTimeout),
-        widget.client
-            .from('vehicles')
-            .select('car_brand')
-            .eq('wash_id', widget.wash['id'])
-            .timeout(_initialRequestTimeout),
-      ]);
+      final services = await widget.client
+          .from('wash_services')
+          .select()
+          .eq('wash_id', widget.wash['id'])
+          .timeout(_initialRequestTimeout);
       if (!mounted) return;
       setState(() {
-        _services = (results[0] as List).cast<Map<String, dynamic>>();
-        _carOptions = (results[1] as List)
-            .map((row) => row['car_brand']?.toString().trim() ?? '')
-            .where((value) => value.isNotEmpty)
-            .toSet()
-            .toList();
+        _services = services.cast<Map<String, dynamic>>();
         _loading = false;
       });
     } catch (error) {
@@ -1518,16 +1505,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                     const SizedBox(height: 12),
                     Autocomplete<String>(
                       optionsViewOpenDirection: OptionsViewOpenDirection.up,
-                      optionsBuilder: (value) {
-                        if (value.text.isEmpty) {
-                          return const Iterable<String>.empty();
-                        }
-                        return _carOptions.where(
-                          (option) => option.toLowerCase().contains(
-                            value.text.toLowerCase(),
-                          ),
-                        );
-                      },
+                      optionsBuilder: (value) => carBrandOptions(value.text),
                       onSelected: (value) => _brandModel.text = value,
                       fieldViewBuilder:
                           (context, controller, focusNode, onSubmitted) =>
