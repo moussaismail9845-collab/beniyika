@@ -932,6 +932,7 @@ class _ActiveBoard extends StatelessWidget {
                 FilledButton.icon(
                   onPressed: () => _deliver(
                     sheetContext,
+                    context,
                     ticket,
                     points >= target && target > 0,
                   ),
@@ -947,6 +948,7 @@ class _ActiveBoard extends StatelessWidget {
 
   Future<void> _deliver(
     BuildContext context,
+    BuildContext dashboardContext,
     Map<String, dynamic> ticket,
     bool loyaltyAvailable,
   ) async {
@@ -968,8 +970,28 @@ class _ActiveBoard extends StatelessWidget {
         ],
       ),
     );
-    if (method != null && context.mounted) {
-      await onChangeStatus(ticket, 'delivered', paymentMethod: method);
+    if (method != null && dashboardContext.mounted) {
+      final delivered = await onChangeStatus(
+        ticket,
+        'delivered',
+        paymentMethod: method,
+      );
+      if (delivered && dashboardContext.mounted) {
+        await launchWhatsApp(
+          dashboardContext,
+          ticket['customer_phone']?.toString() ?? '',
+          digitalInvoiceMessage(
+            dashboardContext.l10n,
+            washName: wash['name']?.toString() ?? 'Beni Yıka',
+            customerName: ticket['customer_name']?.toString() ?? '',
+            plate: ticket['plate_number']?.toString() ?? '—',
+            serviceName: ticket['service_name']?.toString() ?? '',
+            paymentMethod: method,
+            date: shortDate(DateTime.now()),
+            total: money(ticket['price']),
+          ),
+        );
+      }
     }
   }
 

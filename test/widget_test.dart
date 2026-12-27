@@ -27,6 +27,47 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('digital invoice includes payment and ticket details', () {
+    final invoice = digitalInvoiceMessage(
+      const AppLocalizations(Locale('tr')),
+      washName: 'Beni Yıka',
+      customerName: 'Ayşe',
+      plate: '34ABC123',
+      serviceName: 'İç dış yıkama',
+      paymentMethod: 'cash',
+      date: '27.12.2026 10:00',
+      total: '₺250.00',
+    );
+
+    expect(invoice, contains('DİJİTAL FATURA'));
+    expect(invoice, contains('Ayşe'));
+    expect(invoice, contains('34ABC123'));
+    expect(invoice, contains('İç dış yıkama'));
+    expect(invoice, contains('Nakit'));
+    expect(invoice, contains('₺250.00'));
+    expect(invoice, isNot(contains('{')));
+  });
+
+  test('invoice message and payment labels exist in every locale', () {
+    const keys = [
+      'invoice_message_template',
+      'invoice_payment_cash',
+      'invoice_payment_card',
+      'invoice_payment_debt',
+      'invoice_payment_loyalty',
+    ];
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l10n = AppLocalizations(locale);
+      for (final key in keys) {
+        expect(
+          l10n.text(key),
+          isNotEmpty,
+          reason: '$key is missing for $locale',
+        );
+      }
+    }
+  });
+
   test('password recovery redirect includes the GitHub Pages app path', () {
     expect(
       passwordRecoveryRedirectUrl,
