@@ -35,6 +35,19 @@ Future<Position> _captureWashPosition(AppLocalizations l10n) async {
   return Geolocator.getCurrentPosition().timeout(_locationRequestTimeout);
 }
 
+/// Whether a ticket that changed since the last refresh should alert the owner.
+bool isNewOwnerTicketEvent(
+  Map<String, dynamic>? old,
+  Map<String, dynamic> ticket,
+) {
+  final newBooking = old == null && ticket['status'] == 'booked';
+  final newInquiry =
+      ticket['inquiry_unread'] == true && old?['inquiry_unread'] != true;
+  final newReview =
+      ticket['review_unread'] == true && old?['review_unread'] != true;
+  return newBooking || newInquiry || newReview;
+}
+
 class OwnerDashboard extends StatefulWidget {
   const OwnerDashboard({
     super.key,
@@ -100,7 +113,28 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       widget.client
           .from('wash_tickets')
           .stream(primaryKey: ['id'])
-          .eq('wash_id', washId);
+          .eq('wash_id', washId)
+          // The stream only signals that something changed. The rows come
+          // from a filtered query, so old records cannot push out active cars.
+          .limit(1)
+          .asyncMap((_) => _loadLiveTickets(washId));
+
+  Future<List<Map<String, dynamic>>> _loadLiveTickets(String washId) =>
+      fetchAllPages((start, end) async {
+        final rows = await widget.client
+            .from('wash_tickets')
+            .select()
+            .eq('wash_id', washId)
+            .or(
+              'status.in.(booked,waiting,washing,ready),'
+              'inquiry_unread.eq.true,review_unread.eq.true',
+            )
+            .order('created_at', ascending: true)
+            .order('id')
+            .range(start, end)
+            .timeout(_initialRequestTimeout);
+        return rows.cast<Map<String, dynamic>>();
+      });
 
   Stream<List<Map<String, dynamic>>> _ticketsStreamFor(String washId) {
     if (_ticketsStreamWashId != washId) {
@@ -299,15 +333,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         .toList();
     if (previous == null) return;
     final oldById = {for (final row in previous) row['id'].toString(): row};
-    final hasNewEvent = tickets.any((ticket) {
-      final old = oldById[ticket['id'].toString()];
-      return old == null && ticket['status'] == 'booked' ||
-          old != null &&
-              (ticket['inquiry_unread'] == true &&
-                      old['inquiry_unread'] != true ||
-                  ticket['review_unread'] == true &&
-                      old['review_unread'] != true);
-    });
+    final hasNewEvent = tickets.any(
+      (ticket) => isNewOwnerTicketEvent(oldById[ticket['id'].toString()], ticket),
+    );
     if (hasNewEvent) {
       unawaited(HapticFeedback.mediumImpact());
       unawaited(SystemSound.play(SystemSoundType.alert));
