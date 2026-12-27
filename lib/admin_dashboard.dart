@@ -57,72 +57,81 @@ class _AdminDashboardState extends State<AdminDashboard> {
         ),
       ],
     ),
-    body: FutureBuilder<_AdminData>(
-      future: _data,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return _AdminError(error: snapshot.error!, onRetry: _refresh);
-        }
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final data = snapshot.data!;
-        return RefreshIndicator(
-          onRefresh: _refresh,
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  _stat(context.l10n.text('total_washes'), data.washes.length),
-                  _stat(
-                    context.l10n.text('active'),
-                    data.washes
-                        .where((row) => row['subscription_status'] == 'active')
-                        .length,
-                  ),
-                  _stat(
-                    context.l10n.text('trial'),
-                    data.washes
-                        .where((row) => row['subscription_status'] == 'trial')
-                        .length,
-                  ),
-                  _stat(
-                    context.l10n.text('expired'),
-                    data.washes
-                        .where((row) => row['subscription_status'] == 'expired')
-                        .length,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              SegmentedButton<bool>(
-                segments: [
-                  ButtonSegment(
-                    value: false,
-                    label: Text(context.l10n.text('washes')),
-                  ),
-                  ButtonSegment(
-                    value: true,
-                    label: Text(context.l10n.text('complaints')),
-                    icon: Icon(Icons.report_outlined),
-                  ),
-                ],
-                selected: {_showComplaints},
-                onSelectionChanged: (value) =>
-                    setState(() => _showComplaints = value.first),
-              ),
-              const SizedBox(height: 12),
-              if (_showComplaints)
-                _complaintList(data.complaints)
-              else
-                _washList(data.washes),
-            ],
-          ),
-        );
-      },
+    body: WashDoodleBackground(
+      child: FutureBuilder<_AdminData>(
+        future: _data,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return _AdminError(error: snapshot.error!, onRetry: _refresh);
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final data = snapshot.data!;
+          return RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    _stat(
+                      context.l10n.text('total_washes'),
+                      data.washes.length,
+                    ),
+                    _stat(
+                      context.l10n.text('active'),
+                      data.washes
+                          .where(
+                            (row) => row['subscription_status'] == 'active',
+                          )
+                          .length,
+                    ),
+                    _stat(
+                      context.l10n.text('trial'),
+                      data.washes
+                          .where((row) => row['subscription_status'] == 'trial')
+                          .length,
+                    ),
+                    _stat(
+                      context.l10n.text('expired'),
+                      data.washes
+                          .where(
+                            (row) => row['subscription_status'] == 'expired',
+                          )
+                          .length,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                SegmentedButton<bool>(
+                  segments: [
+                    ButtonSegment(
+                      value: false,
+                      label: Text(context.l10n.text('washes')),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      label: Text(context.l10n.text('complaints')),
+                      icon: Icon(Icons.report_outlined),
+                    ),
+                  ],
+                  selected: {_showComplaints},
+                  onSelectionChanged: (value) =>
+                      setState(() => _showComplaints = value.first),
+                ),
+                const SizedBox(height: 12),
+                if (_showComplaints)
+                  _complaintList(data.complaints)
+                else
+                  _washList(data.washes),
+              ],
+            ),
+          );
+        },
+      ),
     ),
   );
 
@@ -134,7 +143,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: const TextStyle(color: Colors.black54)),
+            Text(label, style: const TextStyle(color: dashboardMuted)),
             const SizedBox(height: 8),
             Text(
               '$count',

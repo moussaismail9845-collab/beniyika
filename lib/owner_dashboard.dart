@@ -144,7 +144,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 ),
               ],
             ),
-            body: const Center(child: CircularProgressIndicator()),
+            body: WashDoodleBackground(
+              child: const Center(child: CircularProgressIndicator()),
+            ),
           );
         }
         final wash = snapshot.data;
@@ -213,30 +215,32 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
               ),
             ],
           ),
-          body: snapshot.hasError
-              ? _OwnerError(
-                  error: snapshot.error!,
-                  onRetry: () => _retryTickets(washId),
-                  client: widget.client,
-                )
-              : IndexedStack(
-                  index: _tab,
-                  children: [
-                    _ActiveBoard(
-                      wash: wash,
-                      tickets: tickets,
-                      client: widget.client,
-                      onAdd: () => _addTicket(wash),
-                      onChangeStatus: _advance,
-                    ),
-                    _AppointmentsTab(
-                      wash: wash,
-                      tickets: tickets,
-                      onChangeStatus: _advance,
-                    ),
-                    _CashReportsTab(client: widget.client, wash: wash),
-                  ],
-                ),
+          body: WashDoodleBackground(
+            child: snapshot.hasError
+                ? _OwnerError(
+                    error: snapshot.error!,
+                    onRetry: () => _retryTickets(washId),
+                    client: widget.client,
+                  )
+                : IndexedStack(
+                    index: _tab,
+                    children: [
+                      _ActiveBoard(
+                        wash: wash,
+                        tickets: tickets,
+                        client: widget.client,
+                        onAdd: () => _addTicket(wash),
+                        onChangeStatus: _advance,
+                      ),
+                      _AppointmentsTab(
+                        wash: wash,
+                        tickets: tickets,
+                        onChangeStatus: _advance,
+                      ),
+                      _CashReportsTab(client: widget.client, wash: wash),
+                    ],
+                  ),
+          ),
           floatingActionButton: _tab == 0
               ? FloatingActionButton.extended(
                   onPressed: () => _addTicket(wash),
@@ -516,12 +520,14 @@ class _WashSetupFormState extends State<_WashSetupForm> {
             ),
           ],
         ),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              context.l10n.text('staff_not_linked'),
-              textAlign: TextAlign.center,
+        body: WashDoodleBackground(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                context.l10n.text('staff_not_linked'),
+                textAlign: TextAlign.center,
+              ),
             ),
           ),
         ),
@@ -539,84 +545,86 @@ class _WashSetupFormState extends State<_WashSetupForm> {
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 540),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Icon(
-                    Icons.local_car_wash,
-                    size: 52,
-                    color: dashboardBlue,
-                  ),
-                  const SizedBox(height: 18),
-                  TextFormField(
-                    controller: _name,
-                    decoration: InputDecoration(
-                      labelText: context.l10n.text('wash_name'),
+      body: WashDoodleBackground(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 540),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Icon(
+                      Icons.local_car_wash,
+                      size: 52,
+                      color: dashboardBlue,
                     ),
-                    validator: (value) => _required(context, value),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _city,
-                    decoration: InputDecoration(
-                      labelText: context.l10n.text('city'),
+                    const SizedBox(height: 18),
+                    TextFormField(
+                      controller: _name,
+                      decoration: InputDecoration(
+                        labelText: context.l10n.text('wash_name'),
+                      ),
+                      validator: (value) => _required(context, value),
                     ),
-                    validator: (value) => _required(context, value),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _phone,
-                    keyboardType: TextInputType.phone,
-                    decoration: InputDecoration(
-                      labelText: context.l10n.text('phone'),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _city,
+                      decoration: InputDecoration(
+                        labelText: context.l10n.text('city'),
+                      ),
+                      validator: (value) => _required(context, value),
                     ),
-                    validator: (value) => _required(context, value),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _address,
-                    decoration: InputDecoration(
-                      labelText: context.l10n.text('address'),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _phone,
+                      keyboardType: TextInputType.phone,
+                      decoration: InputDecoration(
+                        labelText: context.l10n.text('phone'),
+                      ),
+                      validator: (value) => _required(context, value),
                     ),
-                    validator: (value) => _required(context, value),
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: _capturingLocation ? null : _captureLocation,
-                    icon: _capturingLocation
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.my_location),
-                    label: Text(context.l10n.text('capture_coordinates')),
-                  ),
-                  if (_latitude != null && _longitude != null)
-                    Text(
-                      context.l10n
-                          .text('location')
-                          .replaceAll(
-                            '{coordinates}',
-                            '${_latitude!.toStringAsFixed(6)}, '
-                                '${_longitude!.toStringAsFixed(6)}',
-                          ),
-                      textAlign: TextAlign.center,
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _address,
+                      decoration: InputDecoration(
+                        labelText: context.l10n.text('address'),
+                      ),
+                      validator: (value) => _required(context, value),
                     ),
-                  const SizedBox(height: 20),
-                  FilledButton(
-                    onPressed: _saving || _capturingLocation ? null : _create,
-                    child: _saving
-                        ? const CircularProgressIndicator()
-                        : Text(context.l10n.text('create_wash')),
-                  ),
-                ],
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: _capturingLocation ? null : _captureLocation,
+                      icon: _capturingLocation
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.my_location),
+                      label: Text(context.l10n.text('capture_coordinates')),
+                    ),
+                    if (_latitude != null && _longitude != null)
+                      Text(
+                        context.l10n
+                            .text('location')
+                            .replaceAll(
+                              '{coordinates}',
+                              '${_latitude!.toStringAsFixed(6)}, '
+                                  '${_longitude!.toStringAsFixed(6)}',
+                            ),
+                        textAlign: TextAlign.center,
+                      ),
+                    const SizedBox(height: 20),
+                    FilledButton(
+                      onPressed: _saving || _capturingLocation ? null : _create,
+                      child: _saving
+                          ? const CircularProgressIndicator()
+                          : Text(context.l10n.text('create_wash')),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -669,7 +677,7 @@ class _ActiveBoard extends StatelessWidget {
               context,
               title: context.l10n.text('waiting'),
               status: 'waiting',
-              color: const Color(0xFF448AFF),
+              color: dashboardWaitingBlue,
               width: width,
               rows: active.where((row) => row['status'] == 'waiting').toList(),
             ),
@@ -677,7 +685,7 @@ class _ActiveBoard extends StatelessWidget {
               context,
               title: context.l10n.text('washing'),
               status: 'washing',
-              color: const Color(0xFF00A6B2),
+              color: dashboardWashingPurple,
               width: width,
               rows: active.where((row) => row['status'] == 'washing').toList(),
             ),
@@ -685,7 +693,7 @@ class _ActiveBoard extends StatelessWidget {
               context,
               title: context.l10n.text('ready'),
               status: 'ready',
-              color: const Color(0xFF26A269),
+              color: dashboardReadyGreen,
               width: width,
               rows: active.where((row) => row['status'] == 'ready').toList(),
             ),
@@ -908,7 +916,7 @@ Widget _detail(String label, Object? value) => Padding(
     children: [
       SizedBox(
         width: 110,
-        child: Text(label, style: const TextStyle(color: Colors.black54)),
+        child: Text(label, style: const TextStyle(color: dashboardMuted)),
       ),
       Expanded(
         child: Text(
@@ -939,13 +947,8 @@ class _TicketCard extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(9),
         decoration: BoxDecoration(
-          color: status == 'ready' ? const Color(0xFFE5F7EB) : Colors.white,
+          color: ticketStatusColor(status),
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: status == 'ready'
-                ? const Color(0xFF9CDBB4)
-                : const Color(0xFFE7ECE9),
-          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -954,7 +957,10 @@ class _TicketCard extends StatelessWidget {
               ticket['plate_number']?.toString() ?? '—',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w900),
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w900,
+              ),
             ),
             Text(
               ticket['car_info']?.toString().trim().isNotEmpty == true
@@ -962,15 +968,15 @@ class _TicketCard extends StatelessWidget {
                   : '—',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: Colors.black54),
+              style: const TextStyle(fontSize: 14, color: Colors.white),
             ),
             Row(
               children: [
                 if (status == 'waiting') const BouncingClockWidget(),
                 if (status == 'washing')
-                  const Icon(Icons.water_drop, size: 16, color: dashboardBlue),
+                  const Icon(Icons.water_drop, size: 16, color: Colors.white),
                 if (status == 'ready')
-                  const Icon(Icons.check_circle, size: 16, color: Colors.green),
+                  const Icon(Icons.check_circle, size: 16, color: Colors.white),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
@@ -982,7 +988,7 @@ class _TicketCard extends StatelessWidget {
                         : ticket['created_at'], minuteUnit: context.l10n.text('minutes_short'))}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 10),
+                    style: const TextStyle(fontSize: 12, color: Colors.white),
                   ),
                 ),
               ],
@@ -1019,22 +1025,24 @@ class _OwnerError extends StatelessWidget {
         ),
       ],
     ),
-    body: Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline, color: Colors.red, size: 44),
-            const SizedBox(height: 12),
-            Text(error.toString(), textAlign: TextAlign.center),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: Text(context.l10n.text('retry')),
-            ),
-          ],
+    body: WashDoodleBackground(
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, color: Colors.red, size: 44),
+              const SizedBox(height: 12),
+              Text(error.toString(), textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: Text(context.l10n.text('retry')),
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -1084,6 +1092,7 @@ class _AppointmentsTab extends StatelessWidget {
           ),
         for (final ticket in appointments)
           Card(
+            color: dashboardWaitingBlue,
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
@@ -1091,13 +1100,16 @@ class _AppointmentsTab extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.event_available, color: dashboardBlue),
+                      const Icon(Icons.event_available, color: Colors.white),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           '${ticket['plate_number'] ?? '—'} · '
                           '${ticket['customer_name'] ?? context.l10n.text('customer')}',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                     ],
@@ -1106,6 +1118,7 @@ class _AppointmentsTab extends StatelessWidget {
                   Text(
                     '${shortDate(ticket['scheduled_time'])} · '
                     '${ticket['service_name'] ?? context.l10n.text('wash_service')}',
+                    style: const TextStyle(color: Colors.white),
                   ),
                   const SizedBox(height: 12),
                   Wrap(
@@ -1114,11 +1127,19 @@ class _AppointmentsTab extends StatelessWidget {
                     children: [
                       FilledButton.icon(
                         onPressed: () => onChangeStatus(ticket, 'waiting'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: dashboardGold,
+                          foregroundColor: dashboardNavy,
+                        ),
                         icon: const Icon(Icons.directions_car),
                         label: Text(context.l10n.text('arrived')),
                       ),
                       OutlinedButton.icon(
                         onPressed: () => onChangeStatus(ticket, 'cancelled'),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: dashboardNavy,
+                        ),
                         icon: const Icon(Icons.cancel_outlined),
                         label: Text(context.l10n.text('cancel_appointment')),
                       ),
@@ -2255,7 +2276,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
           textAlign: TextAlign.center,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: _tab == index ? dashboardBlue : Colors.black54,
+            color: _tab == index ? dashboardBlue : dashboardMuted,
             fontSize: 12,
             fontWeight: FontWeight.w700,
           ),
@@ -2406,7 +2427,10 @@ class _CashReportsTabState extends State<_CashReportsTab> {
             ),
           for (final ticket in debts)
             Card(
+              color: dashboardDebtRed,
               child: ListTile(
+                textColor: Colors.white,
+                iconColor: Colors.white,
                 title: Text(
                   '${ticket['plate_number'] ?? '—'} · '
                   '${ticket['customer_name'] ?? context.l10n.text('customer')}',
@@ -2435,7 +2459,13 @@ class _CashReportsTabState extends State<_CashReportsTab> {
                 leading: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(money(ticket['price'])),
+                    Text(
+                      money(ticket['price']),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                     const Icon(Icons.account_balance_wallet_outlined, size: 16),
                   ],
                 ),
@@ -2458,7 +2488,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(color: Colors.black54)),
+            Text(title, style: const TextStyle(color: dashboardMuted)),
             Text(
               context.l10n
                   .text('cars_count')
