@@ -150,6 +150,39 @@ Iterable<String> carBrandOptions(String input) {
   );
 }
 
+const _carModelsByBrand = <String, List<String>>{
+  'Audi': ['A3', 'A4', 'A6', 'Q3', 'Q5', 'Q7'],
+  'BMW': ['1 Series', '3 Series', '5 Series', 'X1', 'X3', 'X5'],
+  'Ford': ['Focus', 'Fiesta', 'Kuga', 'Mondeo', 'Ranger'],
+  'Honda': ['Civic', 'Accord', 'CR-V', 'HR-V'],
+  'Hyundai': ['i20', 'i30', 'Tucson', 'Santa Fe'],
+  'Kia': ['Ceed', 'Sportage', 'Sorento', 'Rio'],
+  'Mercedes-Benz': ['A-Class', 'C-Class', 'E-Class', 'GLA', 'GLC'],
+  'Nissan': ['Qashqai', 'Juke', 'X-Trail', 'Micra'],
+  'Renault': ['Clio', 'Megane', 'Captur', 'Austral'],
+  'Toyota': ['Corolla', 'Yaris', 'Camry', 'RAV4', 'Hilux'],
+  'Volkswagen': ['Golf', 'Polo', 'Passat', 'Tiguan', 'T-Roc'],
+};
+
+Iterable<String> carBrandModelOptions(String input) {
+  final query = input.trim().toLowerCase();
+  if (query.isEmpty) return const <String>[];
+  final separator = query.indexOf(' ');
+  if (separator > 0) {
+    final brandQuery = query.substring(0, separator);
+    final modelQuery = query.substring(separator + 1).trim();
+    final entry = _carModelsByBrand.entries.where(
+      (entry) => entry.key.toLowerCase().startsWith(brandQuery),
+    );
+    return entry.expand(
+      (entry) => entry.value
+          .where((model) => model.toLowerCase().contains(modelQuery))
+          .map((model) => '${entry.key} $model'),
+    );
+  }
+  return carBrandOptions(input);
+}
+
 Color ticketStatusColor(String status) => switch (status.toLowerCase()) {
   'booked' || 'waiting' => dashboardWaitingBlue,
   'washing' => dashboardWashingPurple,

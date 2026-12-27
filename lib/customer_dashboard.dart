@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'app_language.dart';
 import 'app_localizations.dart';
@@ -421,7 +423,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             _BookAppointmentDialog(wash: wash, services: services),
       );
       if (result == null) return;
-      await widget.client.from('wash_tickets').insert({
+      final insertedTicket = await widget.client.from('wash_tickets').insert({
         'wash_id': wash['id'],
         'customer_id': widget.user.id,
         'customer_name':
@@ -437,12 +439,14 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         'status': 'booked',
         'is_appointment': true,
         'scheduled_time': result.scheduledTime.toUtc().toIso8601String(),
-      });
+      }).select('track_token').single();
       if (mounted) {
+        final token = insertedTicket['track_token']?.toString() ?? '';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.l10n.text('appointment_booked'))),
         );
-        await _load();
+        if (token.isNotEmpty) await _showTrackingLink(token);
+        if (mounted) await _load();
       }
     } catch (error) {
       if (mounted) {
@@ -450,6 +454,36 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             .showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
+  }
+
+  Future<void> _showTrackingLink(String token) async {
+    final link = Uri.base.replace(queryParameters: {'track': token}).toString();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(dialogContext.l10n.text('tracking_link')),
+        content: SelectableText(link),
+        actions: [
+          TextButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: link));
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+            },
+            icon: const Icon(Icons.copy),
+            label: Text(dialogContext.l10n.text('copy_link')),
+          ),
+          FilledButton.icon(
+            onPressed: () => launchExternal(
+              dialogContext,
+              Uri.https('wa.me', '/', {'text': link}),
+              mode: LaunchMode.externalApplication,
+            ),
+            icon: const Icon(Icons.chat_outlined),
+            label: Text(dialogContext.l10n.text('share_whatsapp')),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -1086,7 +1120,7 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
           ),
           const SizedBox(height: 10),
           Autocomplete<String>(
-            optionsBuilder: (value) => carBrandOptions(value.text),
+            optionsBuilder: (value) => carBrandModelOptions(value.text),
             onSelected: (value) => _brandModel.text = value,
             fieldViewBuilder: (context, controller, focusNode, onSubmitted) =>
                 TextField(
