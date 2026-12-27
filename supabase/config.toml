@@ -1,0 +1,2 @@
+[functions.cleanup-ticket-photos]
+verify_jwt = false
