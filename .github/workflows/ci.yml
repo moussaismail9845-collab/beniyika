@@ -1,0 +1,42 @@
+name: Beni Yika CI & Security Guard
+
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  guard-and-test:
+    name: فحص القواعد وتحليل الكود والاختبارات
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: جلب الكود
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: التحقق من عدم تعديل مجلد sql/
+        run: |
+          CHANGED_SQL=$(git diff --name-only origin/${{ github.base_ref }}...HEAD -- 'sql/')
+          if [ -n "$CHANGED_SQL" ]; then
+            echo "❌ خطأ: ممنوع تعديل أو إضافة أي ملف داخل مجلد sql/:"
+            echo "$CHANGED_SQL"
+            exit 1
+          fi
+          echo "✅ لم يتم المساس بملفات sql/"
+
+      - name: إعداد بيئة Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: تحميل الاعتماديات (flutter pub get)
+        run: flutter pub get
+
+      - name: فحص الكود (flutter analyze)
+        run: flutter analyze
+
+      - name: تشغيل الاختبارات (flutter test)
+        run: flutter test
