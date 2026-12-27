@@ -197,6 +197,36 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                     context.l10n.text('unknown'),
                               ),
                         ),
+                        Text(
+                          '${context.l10n.text('subscription_plan')}: '
+                          '${wash['subscription_plan'] ?? context.l10n.text('monthly')} · '
+                          '${subscriptionCurrencyCode(
+                            (widget.user.userMetadata?['country_code'] ??
+                                    widget.user.userMetadata?['country'])
+                                ?.toString(),
+                          )}',
+                        ),
+                        if (wash['subscription_status'] == 'trial' &&
+                            subscriptionDaysRemaining(wash['trial_ends_at']) !=
+                                null)
+                          Text(
+                            context.l10n
+                                .text('trial_days_remaining')
+                                .replaceAll(
+                                  '{days}',
+                                  '${subscriptionDaysRemaining(wash['trial_ends_at'])}',
+                                ),
+                            style: TextStyle(
+                              color: (subscriptionDaysRemaining(
+                                        wash['trial_ends_at'],
+                                      ) ??
+                                      99) <=
+                                      3
+                                  ? dashboardDebtRed
+                                  : dashboardMuted,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -236,7 +266,38 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         ],
                         onChanged: (value) {
                           if (value != null) {
-                            _setWash(wash, {'subscription_status': value});
+                            _setWash(wash, {
+                              'subscription_status': value,
+                              'is_active': value != 'expired',
+                              if (value == 'trial')
+                                'trial_ends_at': DateTime.now()
+                                    .toUtc()
+                                    .add(const Duration(days: 14))
+                                    .toIso8601String(),
+                            });
+                          }
+                        },
+                      ),
+                      DropdownButton<String>(
+                        value:
+                            const ['monthly', 'annual']
+                                .contains(wash['subscription_plan'])
+                            ? wash['subscription_plan'] as String
+                            : null,
+                        hint: Text(context.l10n.text('subscription_plan')),
+                        items: [
+                          DropdownMenuItem(
+                            value: 'monthly',
+                            child: Text(context.l10n.text('monthly')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'annual',
+                            child: Text(context.l10n.text('annual')),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            _setWash(wash, {'subscription_plan': value});
                           }
                         },
                       ),
