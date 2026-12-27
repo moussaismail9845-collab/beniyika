@@ -90,7 +90,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   Future<Map<String, dynamic>?> _loadWash() {
-    final query = widget.client.from('washes').select();
+    final query = widget.client.from('washes').select('id,owner_id,name,city,address,phone,logo_url,is_open,is_busy,latitude,longitude,loyalty_offer,loyalty_target,custom_ready_msg,custom_debt_msg,staff_perms,subscription_status');
     if (widget.isStaff) {
       final washId = widget.staffWashId;
       if (washId == null || washId.isEmpty) return Future.value(null);
@@ -1725,12 +1725,19 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
   late final _address = TextEditingController(
     text: widget.wash['address']?.toString(),
   );
-  late final _ownerPin = TextEditingController(
-    text: widget.wash['owner_pin']?.toString(),
-  );
-  late final _staffPin = TextEditingController(
-    text: widget.wash['staff_pin']?.toString(),
-  );
+  if (!pinsLoaded) {
+      pinsLoaded = true;
+      widget.client.rpc('get_wash_pins', params: {'p_wash_id': widget.wash['id']}).then((res) {
+        if (res is List && res.isNotEmpty) {
+          final row = Map<String, dynamic>.from(res.first as Map);
+          _ownerPin.text = row['owner_pin']?.toString() ?? '';
+          _staffPin.text = row['staff_pin']?.toString() ?? '';
+        }
+      }).catchError((_) {});
+    }
+    late final _ownerPin = TextEditingController();
+    late final _staffPin = TextEditingController();
+    var pinsLoaded = false;
   late final Map<String, dynamic> _staffPermissions = _readStaffPermissions(
     widget.wash['staff_perms'],
   );
@@ -1827,13 +1834,7 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
         'longitude': _longitude,
         'is_open': _open,
         'is_busy': _busy,
-        'owner_pin': _ownerPin.text.trim().isEmpty
-            ? null
-            : _ownerPin.text.trim(),
-        'staff_pin': _staffPin.text.trim().isEmpty
-            ? null
-            : _staffPin.text.trim(),
-        'staff_perms': _staffPermissions,
+      'staff_perms': _staffPermissions,
         'custom_ready_msg': _readyMsg.text,
         'custom_debt_msg': _debtMsg.text,
         'loyalty_target': int.tryParse(_loyaltyTarget.text),
@@ -1844,6 +1845,14 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
           .from('washes')
           .update(changes)
           .eq('id', widget.wash['id']);
+          await widget.client.rpc(
+            'update_wash_pins',
+            params: {
+              'p_wash_id': widget.wash['id'],
+              'p_owner_pin': _ownerPin.text.trim(),
+              'p_staff_pin': _staffPin.text.trim(),
+            },
+          );
       databaseUpdated = true;
       if (newLogoUrl != null && mounted) {
         setState(() {
