@@ -12,6 +12,8 @@ import 'dashboard_common.dart';
 
 const _initialRequestTimeout = Duration(seconds: 20);
 const _locationRequestTimeout = Duration(seconds: 15);
+const _ticketPhotoBucket = 'wash-ticket-photos';
+const _maxTicketPhotosPerStage = 4;
 
 Future<Position> _captureWashPosition(AppLocalizations l10n) async {
   if (!await Geolocator.isLocationServiceEnabled().timeout(
@@ -903,6 +905,16 @@ class _ActiveBoard extends StatelessWidget {
                   '$points points · '
                   '${money(vehicle['total_debt'])}',
                 ),
+              const SizedBox(height: 12),
+              Text(
+                sheetContext.l10n.text('ticket_photos'),
+                style: Theme.of(sheetContext).textTheme.titleMedium,
+              ),
+              _TicketPhotoManager(
+                client: client,
+                washId: wash['id'].toString(),
+                ticketId: ticket['id'].toString(),
+              ),
               const SizedBox(height: 18),
               if (status == 'waiting')
                 FilledButton.icon(
@@ -1130,6 +1142,354 @@ class _TicketCard extends StatelessWidget {
     if (status == 'washing') content = SoapBubblesOverlay(child: content);
     return content;
   }
+}
+
+class _TicketPhotoManager extends StatefulWidget {
+  const _TicketPhotoManager({
+    required this.client,
+    required this.washId,
+    required this.ticketId,
+  });
+
+  final SupabaseClient client;
+  final String washId;
+  final String ticketId;
+
+  @override
+  State<_TicketPhotoManager> createState() => _TicketPhotoManagerState();
+}
+
+class _TicketPhotoManagerState extends State<_TicketPhotoManager> {
+  static const _stages = [
+    ('pickup', 'photo_stage_pickup'),
+    ('before', 'photo_stage_before'),
+    ('after', 'photo_stage_after'),
+  ];
+
+  bool _loading = true;
+  bool _busy = false;
+  Object? _loadError;
+  Map<String, List<Map<String, dynamic>>> _photos = {};
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final rows = await widget.client
+          .from('wash_ticket_photos')
+          .select('id,stage,slot,storage_path,created_at')
+          .eq('ticket_id', widget.ticketId)
+          .order('stage')
+          .order('slot');
+      final signedPhotos = await Future.wait(
+        rows.map((photo) async {
+          final signedUrl = await widget.client.storage
+              .from(_ticketPhotoBucket)
+              .createSignedUrl(photo['storage_path'].toString(), 3600);
+          return {...photo, 'signed_url': signedUrl};
+        }),
+      );
+      final grouped = {
+        for (final (stage, _) in _stages)
+          stage: signedPhotos
+              .where((photo) => photo['stage'] == stage)
+              .toList(),
+      };
+      if (mounted) {
+        setState(() {
+          _photos = grouped;
+          _loading = false;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _loadError = error;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.all(16),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_loadError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_loadError.toString()),
+          TextButton.icon(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh),
+            label: Text(context.l10n.text('retry')),
+          ),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        for (final (stage, label) in _stages)
+          _stageSection(context, stage, label),
+      ],
+    );
+  }
+
+  Widget _stageSection(BuildContext context, String stage, String label) {
+    final photos = _photos[stage] ?? const <Map<String, dynamic>>[];
+    final canAdd = !_busy && photos.length < _maxTicketPhotosPerStage;
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text(context.l10n.text(label))),
+                Text('${photos.length}/$_maxTicketPhotosPerStage'),
+              ],
+            ),
+            if (photos.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: photos.map(_photoTile).toList(),
+              ),
+            ],
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: canAdd
+                        ? () => _pickPhoto(stage, ImageSource.gallery)
+                        : null,
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: Text(context.l10n.text('add_photo')),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  onPressed: canAdd
+                      ? () => _pickPhoto(stage, ImageSource.camera)
+                      : null,
+                  tooltip: context.l10n.text('take_photo'),
+                  icon: const Icon(Icons.camera_alt_outlined),
+                ),
+              ],
+            ),
+            if (photos.length >= _maxTicketPhotosPerStage)
+              Text(
+                context.l10n.text('photo_limit_reached'),
+                style: const TextStyle(color: dashboardMuted, fontSize: 12),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _photoTile(Map<String, dynamic> photo) {
+    final signedUrl = photo['signed_url'].toString();
+    return SizedBox(
+      width: 78,
+      height: 78,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: () => _showPhoto(signedUrl),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.network(
+                  signedUrl,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) =>
+                      const Icon(Icons.broken_image_outlined),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            right: 0,
+            child: Material(
+              color: Colors.black54,
+              shape: const CircleBorder(),
+              child: IconButton(
+                onPressed: _busy ? null : () => _deletePhoto(photo),
+                tooltip: context.l10n.text('delete_photo'),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints.tightFor(
+                  width: 30,
+                  height: 30,
+                ),
+                padding: EdgeInsets.zero,
+                iconSize: 17,
+                color: Colors.white,
+                icon: const Icon(Icons.close),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showPhoto(String signedUrl) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => Dialog(
+        child: InteractiveViewer(
+          child: Image.network(signedUrl, fit: BoxFit.contain),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickPhoto(String stage, ImageSource source) async {
+    if (_busy || (_photos[stage]?.length ?? 0) >= _maxTicketPhotosPerStage) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final file = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 70,
+      );
+      if (file == null) return;
+      final occupiedSlots = (_photos[stage] ?? const [])
+          .map((photo) => int.tryParse(photo['slot'].toString()))
+          .whereType<int>()
+          .toSet();
+      final slot = List.generate(
+        _maxTicketPhotosPerStage,
+        (index) => index + 1,
+      ).where((candidate) => !occupiedSlots.contains(candidate)).firstOrNull;
+      if (slot == null) return;
+      final extension = _safeTicketPhotoExtension(file.name);
+      final path =
+          '${widget.washId}/${widget.ticketId}/$stage/'
+          '${DateTime.now().microsecondsSinceEpoch}_$slot.$extension';
+      final contentType = switch (extension) {
+        'png' => 'image/png',
+        'webp' => 'image/webp',
+        'heic' => 'image/heic',
+        'heif' => 'image/heif',
+        _ => 'image/jpeg',
+      };
+      await widget.client.storage
+          .from(_ticketPhotoBucket)
+          .uploadBinary(
+            path,
+            await file.readAsBytes(),
+            fileOptions: FileOptions(contentType: contentType),
+          );
+      try {
+        await widget.client.from('wash_ticket_photos').insert({
+          'wash_id': widget.washId,
+          'ticket_id': widget.ticketId,
+          'stage': stage,
+          'slot': slot,
+          'storage_path': path,
+        });
+      } catch (error) {
+        try {
+          await widget.client.storage.from(_ticketPhotoBucket).remove([path]);
+        } catch (cleanupError) {
+          throw StateError(
+            '$error; uploaded photo cleanup failed: $cleanupError',
+          );
+        }
+        rethrow;
+      }
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.text('photo_saved'))),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _deletePhoto(Map<String, dynamic> photo) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: Text(context.l10n.text('delete_photo_confirm')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.l10n.text('close')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.l10n.text('delete_photo')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final path = photo['storage_path'].toString();
+      await widget.client.storage.from(_ticketPhotoBucket).remove([path]);
+      await widget.client
+          .from('wash_ticket_photos')
+          .delete()
+          .eq('id', photo['id']);
+      await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+}
+
+String _safeTicketPhotoExtension(String fileName) {
+  final extension = fileName.contains('.')
+      ? fileName.split('.').last.toLowerCase()
+      : '';
+  return const {
+        'jpg',
+        'jpeg',
+        'png',
+        'webp',
+        'heic',
+        'heif',
+      }.contains(extension)
+      ? extension
+      : 'jpg';
 }
 
 class _OwnerError extends StatelessWidget {

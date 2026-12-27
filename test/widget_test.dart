@@ -189,6 +189,37 @@ void main() {
     expect(paymentMethodLabel(english, null), '—');
   });
 
+  test('ticket photo controls are translated for every locale', () {
+    const keys = [
+      'ticket_photos',
+      'photo_stage_pickup',
+      'photo_stage_before',
+      'photo_stage_after',
+      'add_photo',
+      'take_photo',
+      'delete_photo',
+      'delete_photo_confirm',
+      'photo_saved',
+      'photo_limit_reached',
+    ];
+    const english = AppLocalizations(Locale('en'));
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      final localizations = AppLocalizations(locale);
+      for (final key in keys) {
+        final label = localizations.text(key);
+        expect(label, isNotEmpty, reason: '$key is missing for $locale');
+        if (locale.languageCode != 'en') {
+          expect(
+            label,
+            isNot(english.text(key)),
+            reason: '$key is not translated for $locale',
+          );
+        }
+      }
+    }
+  });
+
   testWidgets('password change validates confirmation before updating', (
     WidgetTester tester,
   ) async {
