@@ -88,6 +88,9 @@ class AppLocalizations {
       'name_required': 'Lütfen adınızı girin.',
       'email_invalid': 'Geçerli bir e-posta adresi girin.',
       'password_short': 'Şifre en az 6 karakter olmalıdır.',
+      'old_logo_delete_failed':
+          'Ayarlar kaydedildi ancak önceki logo silinemedi: {error}',
+      'logo_cleanup_failed': 'Kaydedilemeyen yeni logo silinemedi: {error}',
       'invoice_payment_cash': 'Nakit',
       'invoice_payment_card': 'Kart',
       'invoice_payment_debt': 'Borç',
@@ -153,6 +156,9 @@ class AppLocalizations {
       'name_required': 'أدخل اسمك الكامل',
       'email_invalid': 'أدخل بريداً إلكترونياً صحيحاً',
       'password_short': 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل',
+      'old_logo_delete_failed':
+          'حُفظت الإعدادات، لكن تعذر حذف الشعار السابق: {error}',
+      'logo_cleanup_failed': 'تعذر حذف الشعار الجديد غير المحفوظ: {error}',
       'invoice_payment_cash': 'نقداً',
       'invoice_payment_card': 'بطاقة',
       'invoice_payment_debt': 'دين',
@@ -218,6 +224,9 @@ class AppLocalizations {
       'name_required': 'Enter your full name.',
       'email_invalid': 'Enter a valid email address.',
       'password_short': 'Password must be at least 6 characters.',
+      'old_logo_delete_failed': 'Settings were saved, but the previous logo could not be deleted: {error}',
+      'logo_cleanup_failed':
+          'The unsaved new logo could not be removed: {error}',
       'invoice_payment_cash': 'Cash',
       'invoice_payment_card': 'Card',
       'invoice_payment_debt': 'Debt',
@@ -283,6 +292,8 @@ class AppLocalizations {
       'name_required': 'Bitte geben Sie Ihren Namen ein.',
       'email_invalid': 'Geben Sie eine gültige E-Mail-Adresse ein.',
       'password_short': 'Das Passwort muss mindestens 6 Zeichen lang sein.',
+      'old_logo_delete_failed': 'Einstellungen gespeichert, aber das vorherige Logo konnte nicht gelöscht werden: {error}',
+      'logo_cleanup_failed': 'Das nicht gespeicherte neue Logo konnte nicht entfernt werden: {error}',
       'invoice_payment_cash': 'Barzahlung',
       'invoice_payment_card': 'Karte',
       'invoice_payment_debt': 'Schuld',
@@ -349,6 +360,9 @@ class AppLocalizations {
       'name_required': 'Saisissez votre nom complet.',
       'email_invalid': 'Saisissez une adresse e-mail valide.',
       'password_short': 'Le mot de passe doit contenir au moins 6 caractères.',
+      'old_logo_delete_failed': 'Paramètres enregistrés, mais l’ancien logo n’a pas pu être supprimé : {error}',
+      'logo_cleanup_failed':
+          'Le nouveau logo non enregistré n’a pas pu être supprimé : {error}',
       'invoice_payment_cash': 'Espèces',
       'invoice_payment_card': 'Carte',
       'invoice_payment_debt': 'Dette',
@@ -415,6 +429,9 @@ class AppLocalizations {
       'name_required': 'Escribe tu nombre completo.',
       'email_invalid': 'Escribe un correo electrónico válido.',
       'password_short': 'La contraseña debe tener al menos 6 caracteres.',
+      'old_logo_delete_failed': 'Se guardaron los ajustes, pero no se pudo eliminar el logo anterior: {error}',
+      'logo_cleanup_failed':
+          'No se pudo eliminar el nuevo logo sin guardar: {error}',
       'invoice_payment_cash': 'Efectivo',
       'invoice_payment_card': 'Tarjeta',
       'invoice_payment_debt': 'Deuda',
@@ -481,6 +498,9 @@ class AppLocalizations {
       'name_required': 'Vul je volledige naam in.',
       'email_invalid': 'Vul een geldig e-mailadres in.',
       'password_short': 'Het wachtwoord moet minstens 6 tekens bevatten.',
+      'old_logo_delete_failed': 'Instellingen opgeslagen, maar het vorige logo kon niet worden verwijderd: {error}',
+      'logo_cleanup_failed':
+          'Het niet-opgeslagen nieuwe logo kon niet worden verwijderd: {error}',
       'invoice_payment_cash': 'Contant',
       'invoice_payment_card': 'Kaart',
       'invoice_payment_debt': 'Schuld',

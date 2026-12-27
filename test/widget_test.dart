@@ -27,6 +27,45 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('public logo URLs resolve only to the expected storage bucket path', () {
+    expect(
+      publicStorageObjectPath(
+        'https://example.supabase.co/storage/v1/object/public/wash-logos/wash-1/old.jpg',
+        'wash-logos',
+      ),
+      'wash-1/old.jpg',
+    );
+    expect(
+      publicStorageObjectPath(
+        'https://example.supabase.co/storage/v1/object/public/other/logo.jpg',
+        'wash-logos',
+      ),
+      isNull,
+    );
+    expect(
+      publicStorageObjectPath('https://cdn.example.com/logo.jpg', 'wash-logos'),
+      isNull,
+    );
+  });
+
+  test('logo replacement cleanup warnings are translated for every locale', () {
+    const keys = ['old_logo_delete_failed', 'logo_cleanup_failed'];
+    const english = AppLocalizations(Locale('en'));
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l10n = AppLocalizations(locale);
+      for (final key in keys) {
+        expect(
+          l10n.text(key),
+          isNotEmpty,
+          reason: '$key is missing for $locale',
+        );
+        if (locale.languageCode != 'en') {
+          expect(l10n.text(key), isNot(english.text(key)));
+        }
+      }
+    }
+  });
+
   test('digital invoice includes payment and ticket details', () {
     final invoice = digitalInvoiceMessage(
       const AppLocalizations(Locale('tr')),

@@ -1714,6 +1714,9 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
   bool _open = true;
   bool _busy = false;
   String? _logoUrl;
+  String? _savedLogoUrl;
+  Uint8List? _pendingLogoBytes;
+  String? _pendingLogoExtension;
   double? _latitude;
   double? _longitude;
 
@@ -1723,6 +1726,7 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
     _open = widget.wash['is_open'] == true;
     _busy = widget.wash['is_busy'] == true;
     _logoUrl = widget.wash['logo_url']?.toString();
+    _savedLogoUrl = _logoUrl;
     _latitude = widget.wash['latitude'] == null
         ? null
         : asDouble(widget.wash['latitude']);
@@ -1751,43 +1755,111 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
   }
 
   Future<void> _save() async {
+    final l10n = context.l10n;
     setState(() => _saving = true);
+    String? uploadedLogoPath;
+    var databaseUpdated = false;
+    final oldLogoUrl = _savedLogoUrl;
     try {
+      String? newLogoUrl;
+      final logoBytes = _pendingLogoBytes;
+      if (logoBytes != null) {
+        final extension = _pendingLogoExtension ?? 'jpg';
+        uploadedLogoPath =
+            '${widget.wash['id']}/${DateTime.now().millisecondsSinceEpoch}.$extension';
+        await widget.client.storage
+            .from('wash-logos')
+            .uploadBinary(
+              uploadedLogoPath,
+              logoBytes,
+              fileOptions: FileOptions(
+                upsert: true,
+                contentType: 'image/$extension',
+              ),
+            );
+        newLogoUrl = widget.client.storage
+            .from('wash-logos')
+            .getPublicUrl(uploadedLogoPath);
+      }
+      final changes = <String, dynamic>{
+        'name': _name.text.trim(),
+        'phone': _phone.text.trim(),
+        'city': _city.text.trim(),
+        'address': _address.text.trim(),
+        'latitude': _latitude,
+        'longitude': _longitude,
+        'is_open': _open,
+        'is_busy': _busy,
+        'owner_pin': _ownerPin.text.trim().isEmpty
+            ? null
+            : _ownerPin.text.trim(),
+        'staff_pin': _staffPin.text.trim().isEmpty
+            ? null
+            : _staffPin.text.trim(),
+        'staff_perms': _staffPermissions,
+        'custom_ready_msg': _readyMsg.text,
+        'custom_debt_msg': _debtMsg.text,
+        'loyalty_target': int.tryParse(_loyaltyTarget.text),
+        'loyalty_offer': _loyaltyOffer.text.trim(),
+      };
+      if (newLogoUrl != null) changes['logo_url'] = newLogoUrl;
       await widget.client
           .from('washes')
-          .update({
-            'name': _name.text.trim(),
-            'phone': _phone.text.trim(),
-            'city': _city.text.trim(),
-            'address': _address.text.trim(),
-            'latitude': _latitude,
-            'longitude': _longitude,
-            'is_open': _open,
-            'is_busy': _busy,
-            'owner_pin': _ownerPin.text.trim().isEmpty
-                ? null
-                : _ownerPin.text.trim(),
-            'staff_pin': _staffPin.text.trim().isEmpty
-                ? null
-                : _staffPin.text.trim(),
-            'staff_perms': _staffPermissions,
-            'custom_ready_msg': _readyMsg.text,
-            'custom_debt_msg': _debtMsg.text,
-            'loyalty_target': int.tryParse(_loyaltyTarget.text),
-            'loyalty_offer': _loyaltyOffer.text.trim(),
-            if (_logoUrl != null) 'logo_url': _logoUrl,
-          })
+          .update(changes)
           .eq('id', widget.wash['id']);
-      widget.onSaved();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.text('settings_saved'))),
-        );
+      databaseUpdated = true;
+      if (newLogoUrl != null && mounted) {
+        setState(() {
+          _logoUrl = newLogoUrl;
+          _savedLogoUrl = newLogoUrl;
+          _pendingLogoBytes = null;
+          _pendingLogoExtension = null;
+        });
       }
-    } catch (error) {
+      widget.onSaved();
+      var saveMessage = l10n.text('settings_saved');
+      if (uploadedLogoPath != null) {
+        final oldLogoPath = publicStorageObjectPath(oldLogoUrl, 'wash-logos');
+        if (oldLogoPath != null && oldLogoPath != uploadedLogoPath) {
+          try {
+            await widget.client.storage.from('wash-logos').remove([
+              oldLogoPath,
+            ]);
+          } catch (error) {
+            if (mounted) {
+              saveMessage = l10n
+                  .text('old_logo_delete_failed')
+                  .replaceAll('{error}', error.toString());
+            } else {
+              debugPrint('Previous wash logo could not be removed: $error');
+            }
+          }
+        }
+      }
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+            .showSnackBar(SnackBar(content: Text(saveMessage)));
+      }
+    } catch (error) {
+      var message = error.toString();
+      if (!databaseUpdated && uploadedLogoPath != null) {
+        try {
+          await widget.client.storage.from('wash-logos').remove([
+            uploadedLogoPath,
+          ]);
+        } catch (cleanupError) {
+          final cleanupMessage = mounted
+              ? l10n
+                    .text('logo_cleanup_failed')
+                    .replaceAll('{error}', cleanupError.toString())
+              : 'New logo cleanup failed: $cleanupError';
+          message = '$message\n$cleanupMessage';
+          debugPrint(cleanupMessage);
+        }
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -1829,29 +1901,19 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
     try {
       final file = await ImagePicker().pickImage(
         source: ImageSource.gallery,
-        maxWidth: 2400,
-        maxHeight: 2400,
-        imageQuality: 92,
+        maxWidth: 512,
+        maxHeight: 512,
+        imageQuality: 80,
       );
       if (file == null) return;
       final Uint8List bytes = await file.readAsBytes();
       final extension = file.name.contains('.')
           ? file.name.split('.').last.toLowerCase()
           : 'jpg';
-      final path =
-          '${widget.wash['id']}/${DateTime.now().millisecondsSinceEpoch}.$extension';
-      await widget.client.storage
-          .from('wash-logos')
-          .uploadBinary(
-            path,
-            bytes,
-            fileOptions: FileOptions(
-              upsert: true,
-              contentType: 'image/$extension',
-            ),
-          );
+      if (!mounted) return;
       setState(() {
-        _logoUrl = widget.client.storage.from('wash-logos').getPublicUrl(path);
+        _pendingLogoBytes = bytes;
+        _pendingLogoExtension = extension;
       });
     } catch (error) {
       if (mounted) {
@@ -1889,7 +1951,17 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
                 ),
               ],
             ),
-            WashLogo(url: _logoUrl, size: 72),
+            _pendingLogoBytes == null
+                ? WashLogo(url: _logoUrl, size: 72)
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(72 * .24),
+                    child: Image.memory(
+                      _pendingLogoBytes!,
+                      width: 72,
+                      height: 72,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
             const SizedBox(height: 12),
             Expanded(
               child: ListView(
