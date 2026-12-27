@@ -5,7 +5,6 @@ import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'app_language.dart';
 import 'app_localizations.dart';
@@ -1108,13 +1107,16 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
 
   Future<void> _capturePickupLocation() async {
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
+      final locationEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!mounted) return;
+      if (!locationEnabled) {
         throw StateError(context.l10n.text('location_services_disabled'));
       }
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
+      if (!mounted) return;
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
         throw StateError(context.l10n.text('location_access_denied'));
