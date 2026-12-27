@@ -205,6 +205,19 @@ String? publicStorageObjectPath(String? url, String bucket) {
   return null;
 }
 
+Future<List<Map<String, dynamic>>> fetchAllPages(
+  Future<List<Map<String, dynamic>>> Function(int start, int end) fetchPage, {
+  int pageSize = 500,
+}) async {
+  if (pageSize < 1) throw ArgumentError.value(pageSize, 'pageSize');
+  final rows = <Map<String, dynamic>>[];
+  for (var start = 0; ; start += pageSize) {
+    final page = await fetchPage(start, start + pageSize - 1);
+    rows.addAll(page);
+    if (page.length < pageSize) return rows;
+  }
+}
+
 String digitalInvoiceMessage(
   AppLocalizations l10n, {
   required String washName,
@@ -247,6 +260,26 @@ String paymentMethodLabel(AppLocalizations l10n, Object? method) =>
       _ =>
         method?.toString().trim().isNotEmpty == true ? method.toString() : '—',
     };
+double pickupTotalPrice(
+  double servicePrice,
+  double pickupDeliveryFee, {
+  required bool pickupRequested,
+}) => servicePrice + (pickupRequested ? pickupDeliveryFee : 0);
+
+double priceAfterDiscount(Object? price, Object? discountPercent) {
+  final percent = asDouble(discountPercent).clamp(0, 100).toDouble();
+  final discounted = asDouble(price) * (100 - percent) / 100;
+  return (discounted * 100).round() / 100;
+}
+
+String percentageText(Object? value) {
+  final percent = asDouble(value);
+  if (percent == percent.roundToDouble()) return percent.toInt().toString();
+  return percent
+      .toStringAsFixed(2)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
+}
 
 DateTime? dateTime(Object? value) {
   if (value is DateTime) return value;

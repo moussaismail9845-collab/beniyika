@@ -11,6 +11,14 @@ import 'dashboard_common.dart';
 
 const _initialQueryTimeout = Duration(seconds: 20);
 const _locationCallTimeout = Duration(seconds: 15);
+const _washPageSize = 12;
+
+class _WashPage {
+  const _WashPage(this.rows, this.hasMore);
+
+  final List<Map<String, dynamic>> rows;
+  final bool hasMore;
+}
 
 class CustomerDashboard extends StatefulWidget {
   const CustomerDashboard({
@@ -28,6 +36,7 @@ class CustomerDashboard extends StatefulWidget {
 
 class _CustomerDashboardState extends State<CustomerDashboard> {
   List<Map<String, dynamic>> _washes = [];
+  final _washSearchController = TextEditingController();
   List<Map<String, dynamic>> _tickets = [];
   Set<String> _favorites = {};
   Position? _position;
@@ -38,6 +47,11 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   bool _showAllCities = false;
   int _tab = 0;
   Timer? _clock;
+  Timer? _washSearchDebounce;
+  int _washPage = 0;
+  int _washRequestId = 0;
+  bool _hasMoreWashes = false;
+  bool _loadingWashes = false;
 
   @override
   void initState() {
@@ -51,6 +65,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   @override
   void dispose() {
     _clock?.cancel();
+    _washSearchDebounce?.cancel();
+    _washSearchController.dispose();
     super.dispose();
   }
 
@@ -59,9 +75,10 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       _loading = true;
       _loadError = null;
     });
+    final requestId = ++_washRequestId;
     try {
       final results = await Future.wait([
-        widget.client.from('washes').select().timeout(_initialQueryTimeout),
+        _fetchWashPage(0),
         widget.client
             .from('wash_tickets')
             .select()
@@ -76,8 +93,14 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             .timeout(_initialQueryTimeout),
       ]);
       if (!mounted) return;
+      final washPage = results[0] as _WashPage;
       setState(() {
-        _washes = (results[0] as List).cast<Map<String, dynamic>>();
+        if (requestId == _washRequestId) {
+          _washes = washPage.rows;
+          _washPage = 0;
+          _hasMoreWashes = washPage.hasMore;
+          _loadingWashes = false;
+        }
         _tickets = (results[1] as List).cast<Map<String, dynamic>>();
         _favorites = (results[2] as List)
             .map((row) => row['wash_id']?.toString() ?? '')
@@ -96,6 +119,55 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       }
     }
     unawaited(_detectLocation());
+  }
+
+  Future<_WashPage> _fetchWashPage(int page) async {
+    final search = _washSearchController.text.trim();
+    var query = widget.client.from('washes').select();
+    if (!_showAllCities && _city?.trim().isNotEmpty == true) {
+      query = query.ilike('city', _city!);
+    }
+    if (search.isNotEmpty) {
+      query = query.ilike('name', '%$search%');
+    }
+    final rows = await query
+        .order('name')
+        .order('id')
+        .range(page * _washPageSize, page * _washPageSize + _washPageSize)
+        .timeout(_initialQueryTimeout);
+    final washes = rows.cast<Map<String, dynamic>>();
+    return _WashPage(
+      washes.take(_washPageSize).toList(),
+      washes.length > _washPageSize,
+    );
+  }
+
+  Future<void> _loadWashPage(int page) async {
+    final requestId = ++_washRequestId;
+    setState(() => _loadingWashes = true);
+    try {
+      final result = await _fetchWashPage(page);
+      if (!mounted || requestId != _washRequestId) return;
+      setState(() {
+        _washes = result.rows;
+        _washPage = page;
+        _hasMoreWashes = result.hasMore;
+        _loadingWashes = false;
+      });
+    } catch (error) {
+      if (mounted && requestId == _washRequestId) {
+        setState(() => _loadingWashes = false);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  void _searchWashes(String _) {
+    _washSearchDebounce?.cancel();
+    _washSearchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) _loadWashPage(0);
+    });
   }
 
   Future<void> _detectLocation() async {
@@ -138,13 +210,16 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
           .timeout(_locationCallTimeout);
       final place = placemarks.firstOrNull;
       if (!mounted) return;
+      final detectedCity = place?.locality ?? place?.subAdministrativeArea;
+      final cityChanged = detectedCity != _city;
       setState(() {
         _position = position;
-        _city = place?.locality ?? place?.subAdministrativeArea;
+        _city = detectedCity;
         _locationMessage = _city == null
             ? context.l10n.text('location_city_unknown')
             : null;
       });
+      if (cityChanged && !_showAllCities) unawaited(_loadWashPage(0));
     } catch (error) {
       if (mounted) setState(() => _locationMessage = error.toString());
     }
@@ -351,6 +426,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         'customer_phone': widget.user.userMetadata?['phone']?.toString(),
         'plate_number': result.plate.toUpperCase(),
         'car_info': result.carInfo.isEmpty ? null : result.carInfo,
+        if (result.pickupAddress != null)
+          'pickup_address': result.pickupAddress,
         'car_size': result.carSize,
         'service_name': result.serviceName,
         'price': result.price,
@@ -470,10 +547,22 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               ),
               Switch(
                 value: _showAllCities,
-                onChanged: (value) => setState(() => _showAllCities = value),
+                onChanged: (value) {
+                  setState(() => _showAllCities = value);
+                  _loadWashPage(0);
+                },
               ),
             ],
           ),
+          TextField(
+            controller: _washSearchController,
+            onChanged: _searchWashes,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              labelText: context.l10n.text('search_washes'),
+            ),
+          ),
+          if (_loadingWashes) const LinearProgressIndicator(),
           if (_locationMessage != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -483,6 +572,27 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               ),
             ),
           for (final wash in _visibleWashes) _washCard(wash),
+          if (_washes.isNotEmpty || _washPage > 0)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: context.l10n.text('previous_page'),
+                  onPressed: _washPage > 0 && !_loadingWashes
+                      ? () => _loadWashPage(_washPage - 1)
+                      : null,
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Text('${_washPage + 1}'),
+                IconButton(
+                  tooltip: context.l10n.text('next_page'),
+                  onPressed: _hasMoreWashes && !_loadingWashes
+                      ? () => _loadWashPage(_washPage + 1)
+                      : null,
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
           if (_visibleWashes.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 40),
@@ -838,6 +948,7 @@ class _AppointmentDraft {
   const _AppointmentDraft({
     required this.plate,
     required this.carInfo,
+    required this.pickupAddress,
     required this.carSize,
     required this.serviceName,
     required this.price,
@@ -846,6 +957,7 @@ class _AppointmentDraft {
 
   final String plate;
   final String carInfo;
+  final String? pickupAddress;
   final String carSize;
   final String serviceName;
   final double price;
@@ -865,15 +977,31 @@ class _BookAppointmentDialog extends StatefulWidget {
 class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
   final _plate = TextEditingController();
   final _brandModel = TextEditingController();
+  final _pickupAddress = TextEditingController();
   String? _size;
   String? _service;
   DateTime? _scheduled;
   double _price = 0;
+  bool _pickupRequested = false;
+
+  double get _pickupDeliveryFee {
+    final service = widget.services
+        .where((row) => row['name'] == _service)
+        .firstOrNull;
+    return asDouble(service?['pickup_delivery_fee']);
+  }
+
+  double get _displayedPrice => pickupTotalPrice(
+    _price,
+    _pickupDeliveryFee,
+    pickupRequested: _pickupRequested,
+  );
 
   @override
   void dispose() {
     _plate.dispose();
     _brandModel.dispose();
+    _pickupAddress.dispose();
     super.dispose();
   }
 
@@ -923,7 +1051,10 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
           'pickup' => service['price_pickup'],
           _ => null,
         };
-        _price = asDouble(price ?? service['price']);
+        _price = priceAfterDiscount(
+          price ?? service['price'],
+          service['discount_percent'],
+        );
       }
     });
   }
@@ -1000,18 +1131,51 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
                 .map(
                   (row) => DropdownMenuItem<String>(
                     value: row['name'].toString(),
-                    child: Text(row['name'].toString()),
+                    child: Text(
+                      [
+                        row['name'].toString(),
+                        if (asDouble(row['discount_percent']) > 0)
+                          context.l10n
+                              .text('discount_offer')
+                              .replaceAll(
+                                '{percent}',
+                                percentageText(row['discount_percent']),
+                              ),
+                      ].join(' · '),
+                    ),
                   ),
                 )
                 .toList(),
             onChanged: _updateService,
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(context.l10n.text('request_pickup')),
+            subtitle: Text(
+              context.l10n
+                  .text('pickup_fee_label')
+                  .replaceAll('{fee}', money(_pickupDeliveryFee)),
+            ),
+            value: _pickupRequested,
+            onChanged: (value) => setState(() => _pickupRequested = value),
+          ),
+          if (_pickupRequested)
+            TextField(
+              controller: _pickupAddress,
+              minLines: 1,
+              maxLines: 2,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: context.l10n.text('pickup_address'),
+                helperText: context.l10n.text('pickup_address_required'),
+              ),
+            ),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: Text(
               context.l10n
                   .text('price_label')
-                  .replaceAll('{price}', money(_price)),
+                  .replaceAll('{price}', money(_displayedPrice)),
             ),
           ),
           OutlinedButton.icon(
@@ -1036,16 +1200,20 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
             _plate.text.trim().isEmpty ||
                 _size == null ||
                 _service == null ||
-                _scheduled == null
+                _scheduled == null ||
+                _pickupRequested && _pickupAddress.text.trim().isEmpty
             ? null
             : () => Navigator.pop(
                 context,
                 _AppointmentDraft(
                   plate: _plate.text.trim().toUpperCase(),
                   carInfo: _brandModel.text.trim(),
+                  pickupAddress: _pickupRequested
+                      ? _pickupAddress.text.trim()
+                      : null,
                   carSize: _size!,
                   serviceName: _service!,
-                  price: _price,
+                  price: _displayedPrice,
                   scheduledTime: _scheduled!,
                 ),
               ),
