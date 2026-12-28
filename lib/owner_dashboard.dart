@@ -112,7 +112,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       return {...wash, 'subscription_status': 'trial_expiry_invalid'};
     }
     if (!widget.isStaff && wash['subscription_status'] == 'trial') {
-      if (!trialEndsAt.isAfter(DateTime.now())) {
+      if (trialEndsAt != null && !trialEndsAt.isAfter(DateTime.now())) {
         await widget.client
             .from('washes')
             .update({'subscription_status': 'expired', 'is_active': false})
