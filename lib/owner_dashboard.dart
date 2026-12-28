@@ -90,24 +90,40 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     super.dispose();
   }
 
-  Future<Map<String, dynamic>?> _loadWash() {
-    final query = widget.client.from('washes').select(
-      'id,owner_id,name,city,address,phone,logo_url,is_open,is_busy,'
-      'latitude,longitude,loyalty_offer,loyalty_target,custom_ready_msg,'
-      'custom_debt_msg,staff_perms,subscription_status',
-    );
+  Future<Map<String, dynamic>?> _loadWash() async {
+    final query = widget.client.from('washes').select();
+    Map<String, dynamic>? wash;
     if (widget.isStaff) {
       final washId = widget.staffWashId;
-      if (washId == null || washId.isEmpty) return Future.value(null);
-      return query
+      if (washId == null || washId.isEmpty) return null;
+      wash = await query
           .eq('id', washId)
           .maybeSingle()
           .timeout(_initialRequestTimeout);
+    } else {
+      wash = await query
+          .eq('owner_id', widget.user.id)
+          .maybeSingle()
+          .timeout(_initialRequestTimeout);
     }
-    return query
-        .eq('owner_id', widget.user.id)
-        .maybeSingle()
-        .timeout(_initialRequestTimeout);
+    if (wash == null) return null;
+    final trialEndsAt = subscriptionTrialEndsAt(wash['trial_ends_at']);
+    if (wash['subscription_status'] == 'trial' && trialEndsAt == null) {
+      return {...wash, 'subscription_status': 'trial_expiry_invalid'};
+    }
+    if (!widget.isStaff && wash['subscription_status'] == 'trial') {
+      if (trialEndsAt != null && !trialEndsAt.isAfter(DateTime.now())) {
+        await widget.client
+            .from('washes')
+            .update({'subscription_status': 'expired', 'is_active': false})
+            .eq('id', wash['id'])
+            .eq('owner_id', widget.user.id)
+            .select('id')
+            .single();
+        return {...wash, 'subscription_status': 'expired', 'is_active': false};
+      }
+    }
+    return wash;
   }
 
   Future<void> _refreshWash() async {
@@ -132,6 +148,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             .eq('wash_id', washId)
             .or(
               'status.in.(booked,waiting,washing,ready),'
+              'status.in.(picking_up,at_wash,returning),'
               'inquiry_unread.eq.true,review_unread.eq.true',
             )
             .order('created_at', ascending: true)
@@ -204,6 +221,44 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   Widget _buildDashboard(Map<String, dynamic> wash) {
+    final trialEndsAt = subscriptionTrialEndsAt(wash['trial_ends_at']);
+    final trialDaysLeft = subscriptionDaysRemaining(wash['trial_ends_at']);
+    final trialExpired =
+        wash['subscription_status'] == 'trial' &&
+        trialEndsAt != null &&
+        !trialEndsAt.isAfter(DateTime.now());
+    final trialExpiryInvalid =
+        wash['subscription_status'] == 'trial_expiry_invalid';
+    if (wash['subscription_status'] == 'expired' ||
+        trialExpired ||
+        trialExpiryInvalid) {
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(wash['name']?.toString() ?? context.l10n.text('wash')),
+          actions: [
+            ChangePasswordAction(client: widget.client),
+            IconButton(
+              tooltip: context.l10n.text('sign_out'),
+              onPressed: widget.client.auth.signOut,
+              icon: const Icon(Icons.logout),
+            ),
+          ],
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              context.l10n.text(
+                trialExpiryInvalid
+                    ? 'trial_expiry_missing'
+                    : 'subscription_frozen',
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
     final washId = wash['id'].toString();
     return StreamBuilder<List<Map<String, dynamic>>>(
       stream: _ticketsStreamFor(washId),
@@ -220,8 +275,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         final appointmentCount = tickets
             .where(
               (ticket) =>
-                  ticket['status'] == 'booked' &&
-                  ticket['is_appointment'] == true,
+                  ticket['is_appointment'] == true &&
+                  const [
+                    'booked', 'picking_up', 'at_wash', 'returning',
+                  ].contains(ticket['status']),
             )
             .length;
         final washName = wash['name']?.toString().trim() ?? '';
@@ -269,6 +326,31 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           body: WashDoodleBackground(
             child: Column(
               children: [
+                if (wash['subscription_status'] == 'trial' &&
+                    trialDaysLeft != null &&
+                    trialDaysLeft >= 0 &&
+                    trialDaysLeft <= 3)
+                  MaterialBanner(
+                    backgroundColor: dashboardWaitingBlue,
+                    content: Text(
+                      context.l10n
+                          .text('trial_days_remaining')
+                          .replaceAll(
+                            '{days}',
+                            '$trialDaysLeft',
+                          ),
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: _refreshWash,
+                        child: Text(
+                          context.l10n.text('refresh'),
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
                 if (_hasPendingBookingAlert)
                   MaterialBanner(
                     backgroundColor: dashboardGreen,
@@ -308,6 +390,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             _AppointmentsTab(
                               wash: wash,
                               tickets: tickets,
+                              client: widget.client,
                               onChangeStatus: _advance,
                             ),
                             _CashReportsTab(client: widget.client, wash: wash),
@@ -383,14 +466,25 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     String? paymentMethod,
   }) async {
     try {
-      await widget.client.rpc(
-        'advance_ticket_status',
-        params: {
-          'p_ticket_id': ticket['id'],
-          'p_new_status': nextStatus,
-          'p_payment_method': paymentMethod,
-        },
-      );
+      if (const ['picking_up', 'at_wash', 'returning'].contains(nextStatus)) {
+        await widget.client
+            .from('wash_tickets')
+            .update({'status': nextStatus})
+            .eq('id', ticket['id'])
+            .eq('wash_id', ticket['wash_id'])
+            .eq('status', ticket['status'])
+            .select('id')
+            .single();
+      } else {
+        await widget.client.rpc(
+          'advance_ticket_status',
+          params: {
+            'p_ticket_id': ticket['id'],
+            'p_new_status': nextStatus,
+            'p_payment_method': paymentMethod,
+          },
+        );
+      }
       if (mounted) Navigator.of(context).maybePop();
       return true;
     } catch (error) {
@@ -948,7 +1042,7 @@ class _ActiveBoard extends StatelessWidget {
                 style: Theme.of(sheetContext).textTheme.titleLarge,
               ),
               const SizedBox(height: 12),
-              _detail(context.l10n.text('service'), ticket['service_name']),
+              _detail(context.l10n.text('service'), ticketServiceLabel(ticket)),
               _detail(context.l10n.text('price'), money(ticket['price'])),
               _detail(context.l10n.text('customer'), ticket['customer_name']),
               _detail(context.l10n.text('phone'), ticket['customer_phone']),
@@ -957,6 +1051,16 @@ class _ActiveBoard extends StatelessWidget {
                 _detail(
                   context.l10n.text('pickup_address'),
                   ticket['pickup_address'],
+                ),
+              if (ticket['pickup_lat'] != null && ticket['pickup_lng'] != null)
+                _detail(
+                  context.l10n.text('pickup_coordinates'),
+                  '${ticket['pickup_lat']}, ${ticket['pickup_lng']}',
+                ),
+              if (ticket['pickup_end_time'] != null)
+                _detail(
+                  context.l10n.text('pickup_window_end'),
+                  shortDate(ticket['pickup_end_time']),
                 ),
               _detail(context.l10n.text('notes'), ticket['notes']),
               _detail(context.l10n.text('inquiry'), ticket['customer_inquiry']),
@@ -1055,7 +1159,7 @@ class _ActiveBoard extends StatelessWidget {
             washName: wash['name']?.toString() ?? 'Beni Yıka',
             customerName: ticket['customer_name']?.toString() ?? '',
             plate: ticket['plate_number']?.toString() ?? '—',
-            serviceName: ticket['service_name']?.toString() ?? '',
+            serviceName: ticketServiceLabel(ticket),
             paymentMethod: method,
             date: shortDate(DateTime.now()),
             total: money(ticket['price']),
@@ -1254,11 +1358,13 @@ class _AppointmentsTab extends StatelessWidget {
   const _AppointmentsTab({
     required this.wash,
     required this.tickets,
+    required this.client,
     required this.onChangeStatus,
   });
 
   final Map<String, dynamic> wash;
   final List<Map<String, dynamic>> tickets;
+  final SupabaseClient client;
   final Future<bool> Function(
     Map<String, dynamic> ticket,
     String status, {
@@ -1272,8 +1378,10 @@ class _AppointmentsTab extends StatelessWidget {
         tickets
             .where(
               (ticket) =>
-                  ticket['status'] == 'booked' &&
-                  ticket['is_appointment'] == true,
+                  ticket['is_appointment'] == true &&
+                  const [
+                    'booked', 'picking_up', 'at_wash', 'returning',
+                  ].contains(ticket['status']),
             )
             .toList()
           ..sort((a, b) {
@@ -1318,32 +1426,73 @@ class _AppointmentsTab extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     '${shortDate(ticket['scheduled_time'])} · '
-                    '${ticket['service_name'] ?? context.l10n.text('wash_service')}',
+                    '${ticketServiceLabel(ticket).isEmpty ? context.l10n.text('wash_service') : ticketServiceLabel(ticket)}',
                     style: const TextStyle(color: Colors.white),
                   ),
+                  if (ticket['pickup_end_time'] != null)
+                    Text(
+                      '${context.l10n.text('pickup_window_end')}: ${shortDate(ticket['pickup_end_time'])}',
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  if (ticket['pickup_lat'] != null && ticket['pickup_lng'] != null)
+                    Text(
+                      '${context.l10n.text('pickup_coordinates')}: ${ticket['pickup_lat']}, ${ticket['pickup_lng']}',
+                      style: const TextStyle(color: Colors.white),
+                    ),
                   const SizedBox(height: 12),
                   Wrap(
                     alignment: WrapAlignment.end,
                     spacing: 8,
                     children: [
-                      FilledButton.icon(
-                        onPressed: () => onChangeStatus(ticket, 'waiting'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: dashboardGold,
-                          foregroundColor: dashboardNavy,
+                      if (ticket['status'] == 'booked') ...[
+                        FilledButton.icon(
+                          onPressed: () => onChangeStatus(
+                            ticket,
+                            ticket['pickup_address']?.toString().trim().isNotEmpty == true
+                                ? 'picking_up'
+                                : 'waiting',
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: dashboardGold,
+                            foregroundColor: dashboardNavy,
+                          ),
+                          icon: const Icon(Icons.directions_car),
+                          label: Text(
+                            context.l10n.text(
+                              ticket['pickup_address']?.toString().trim().isNotEmpty == true
+                                  ? 'picking_up'
+                                  : 'arrived',
+                            ),
+                          ),
                         ),
-                        icon: const Icon(Icons.directions_car),
-                        label: Text(context.l10n.text('arrived')),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => onChangeStatus(ticket, 'cancelled'),
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: dashboardNavy,
+                        OutlinedButton.icon(
+                          onPressed: () => onChangeStatus(ticket, 'cancelled'),
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: dashboardNavy,
+                          ),
+                          icon: const Icon(Icons.cancel_outlined),
+                          label: Text(context.l10n.text('cancel_appointment')),
                         ),
-                        icon: const Icon(Icons.cancel_outlined),
-                        label: Text(context.l10n.text('cancel_appointment')),
-                      ),
+                      ],
+                      if (ticket['status'] == 'picking_up')
+                        FilledButton.icon(
+                          onPressed: () => onChangeStatus(ticket, 'at_wash'),
+                          icon: const Icon(Icons.local_car_wash),
+                          label: Text(context.l10n.text('at_wash')),
+                        ),
+                      if (ticket['status'] == 'at_wash')
+                        FilledButton.icon(
+                          onPressed: () => onChangeStatus(ticket, 'returning'),
+                          icon: const Icon(Icons.delivery_dining),
+                          label: Text(context.l10n.text('returning')),
+                        ),
+                      if (ticket['status'] == 'returning')
+                        FilledButton.icon(
+                          onPressed: () => _finishPickup(context, ticket),
+                          icon: const Icon(Icons.check_circle_outline),
+                          label: Text(context.l10n.text('delivered')),
+                        ),
                     ],
                   ),
                 ],
@@ -1352,6 +1501,73 @@ class _AppointmentsTab extends StatelessWidget {
           ),
       ],
     );
+  }
+
+  Future<void> _finishPickup(
+    BuildContext context,
+    Map<String, dynamic> ticket,
+  ) async {
+    Map<String, dynamic>? vehicle;
+    try {
+      vehicle = await client
+          .from('vehicles')
+          .select('loyalty_points')
+          .eq('wash_id', wash['id'])
+          .eq('plate_number', ticket['plate_number'] ?? '')
+          .maybeSingle();
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    final points = int.tryParse('${vehicle?['loyalty_points'] ?? 0}') ?? 0;
+    final target = int.tryParse('${wash['loyalty_target'] ?? 0}') ?? 0;
+    final loyaltyAvailable = target > 0 && points >= target;
+    final method = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text(dialogContext.l10n.text('choose_payment')),
+        children: [
+          for (final payment in const ['cash', 'card', 'debt'])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, payment),
+              child: Text(paymentMethodLabel(dialogContext.l10n, payment)),
+            ),
+          if (loyaltyAvailable)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, 'free_loyalty'),
+              child: Text(dialogContext.l10n.text('free_loyalty_reward')),
+            ),
+        ],
+      ),
+    );
+    if (method != null && context.mounted) {
+      final delivered = await onChangeStatus(
+        ticket,
+        'delivered',
+        paymentMethod: method,
+      );
+      if (delivered && context.mounted) {
+        await launchWhatsApp(
+          context,
+          ticket['customer_phone']?.toString() ?? '',
+          digitalInvoiceMessage(
+            context.l10n,
+            washName: wash['name']?.toString() ?? 'Beni Yıka',
+            customerName: ticket['customer_name']?.toString() ?? '',
+            plate: ticket['plate_number']?.toString() ?? '—',
+            serviceName: ticketServiceLabel(ticket),
+            paymentMethod: method,
+            date: shortDate(DateTime.now()),
+            total: money(ticket['price']),
+          ),
+        );
+      }
+    }
   }
 }
 
@@ -2716,7 +2932,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
               leading: const Icon(Icons.local_car_wash_outlined),
               title: Text(
                 '${ticket['plate_number'] ?? '—'} · '
-                '${ticket['service_name'] ?? context.l10n.text('wash')}',
+                '${ticketServiceLabel(ticket)}',
               ),
               subtitle: Text(
                 '${shortDate(ticket['completed_at'] ?? ticket['created_at'])} · '
@@ -2800,7 +3016,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
                   '${ticket['customer_name'] ?? context.l10n.text('customer')}',
                 ),
                 subtitle: Text(
-                  '${context.l10n.text('visit_date').replaceAll('{date}', shortDate(ticket['completed_at'] ?? ticket['created_at']))}\n${ticket['service_name'] ?? context.l10n.text('wash')}',
+                  '${context.l10n.text('visit_date').replaceAll('{date}', shortDate(ticket['completed_at'] ?? ticket['created_at']))}\n${ticketServiceLabel(ticket)}',
                 ),
                 isThreeLine: true,
                 trailing: PopupMenuButton<String>(

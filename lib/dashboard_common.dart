@@ -17,6 +17,83 @@ const dashboardMuted = Color(0xFF475569);
 const dashboardBlue = dashboardWaitingBlue;
 const dashboardInk = dashboardNavy;
 
+String subscriptionCurrencyCode(String? countryCode) {
+  final country = countryCode?.trim().toUpperCase();
+  const currencyByCountry = <String, String>{
+    'AE': 'AED',
+    'AR': 'ARS',
+    'AT': 'EUR',
+    'AU': 'AUD',
+    'BE': 'EUR',
+    'BR': 'BRL',
+    'CA': 'CAD',
+    'CH': 'CHF',
+    'CN': 'CNY',
+    'CZ': 'CZK',
+    'DE': 'EUR',
+    'DK': 'DKK',
+    'EG': 'EGP',
+    'ES': 'EUR',
+    'FI': 'EUR',
+    'FR': 'EUR',
+    'GB': 'GBP',
+    'GR': 'EUR',
+    'HK': 'HKD',
+    'ID': 'IDR',
+    'IE': 'EUR',
+    'IL': 'ILS',
+    'IN': 'INR',
+    'IT': 'EUR',
+    'JP': 'JPY',
+    'KR': 'KRW',
+    'KW': 'KWD',
+    'MA': 'MAD',
+    'MX': 'MXN',
+    'MY': 'MYR',
+    'NL': 'EUR',
+    'NO': 'NOK',
+    'NZ': 'NZD',
+    'PL': 'PLN',
+    'PT': 'EUR',
+    'QA': 'QAR',
+    'SA': 'SAR',
+    'SE': 'SEK',
+    'SG': 'SGD',
+    'TH': 'THB',
+    'TR': 'TRY',
+    'US': 'USD',
+    'ZA': 'ZAR',
+  };
+  return currencyByCountry[country] ?? 'USD';
+}
+
+DateTime? subscriptionTrialEndsAt(Object? value) {
+  if (value is DateTime) return value.toLocal();
+  if (value is String) return DateTime.tryParse(value)?.toLocal();
+  return null;
+}
+
+String ticketServiceLabel(Map<String, dynamic> ticket) {
+  final names = ticket['service_names'];
+  if (names is List) {
+    final cleaned = names
+        .map((name) => name?.toString().trim() ?? '')
+        .where((name) => name.isNotEmpty)
+        .toList();
+    if (cleaned.isNotEmpty) return cleaned.join(', ');
+  }
+  return ticket['service_name']?.toString() ?? '';
+}
+
+int? subscriptionDaysRemaining(Object? value, {DateTime? now}) {
+  final endsAt = subscriptionTrialEndsAt(value);
+  if (endsAt == null) return null;
+  final today = now ?? DateTime.now();
+  return DateTime(endsAt.year, endsAt.month, endsAt.day)
+      .difference(DateTime(today.year, today.month, today.day))
+      .inDays;
+}
+
 enum SubscriptionPlan { monthly, annual }
 
 class SubscriptionQuote {
@@ -55,22 +132,12 @@ DateTime? subscriptionTrialExpiry(Object? createdAt) {
   return created?.add(const Duration(days: subscriptionTrialDays));
 }
 
-int? subscriptionDaysRemaining(Object? expiresAt, {DateTime? now}) {
-  final expiry = dateTime(expiresAt);
-  if (expiry == null) return null;
-  final today = now ?? DateTime.now();
-  return DateTime(expiry.year, expiry.month, expiry.day)
-      .difference(DateTime(today.year, today.month, today.day))
-      .inDays;
-}
-
 bool shouldShowSubscriptionExpiryAlert(Object? expiresAt, {DateTime? now}) {
   final remaining = subscriptionDaysRemaining(expiresAt, now: now);
   return remaining != null &&
       remaining >= 0 &&
       remaining <= subscriptionPreExpiryAlertDays;
 }
-
 const carBrandSuggestions = <String>[
   'Acura',
   'Alfa Romeo',
@@ -186,7 +253,8 @@ Iterable<String> carBrandModelOptions(String input) {
 Color ticketStatusColor(String status) => switch (status.toLowerCase()) {
   'booked' || 'waiting' => dashboardWaitingBlue,
   'washing' => dashboardWashingPurple,
-  'ready' || 'delivered' => dashboardReadyGreen,
+  'ready' || 'at_wash' || 'delivered' => dashboardReadyGreen,
+  'picking_up' || 'returning' => dashboardBlue,
   'cancelled' => dashboardDebtRed,
   _ => dashboardNavy,
 };
