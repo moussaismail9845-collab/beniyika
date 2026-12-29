@@ -604,6 +604,29 @@ void main() {
     expect(ran, isTrue);
     expect(errors, isEmpty);
   });
+
+  test('pickup delivery fee uses highest fee among selected services', () {
+    const services = <Map<String, dynamic>>[
+      {'name': 'Exterior', 'pickup_delivery_fee': 25},
+      {'name': 'Interior', 'pickup_delivery_fee': 60},
+      {'name': 'Polish', 'pickup_delivery_fee': 40},
+      {'name': 'Ceramic', 'pickup_delivery_fee': 150},
+    ];
+    expect(maxPickupDeliveryFee(services, {}), 0);
+    expect(maxPickupDeliveryFee(services, {'Exterior'}), 25);
+    expect(
+      maxPickupDeliveryFee(services, {'Exterior', 'Interior', 'Polish'}),
+      60,
+    );
+    expect(
+      pickupTotalPrice(
+        300,
+        maxPickupDeliveryFee(services, {'Exterior', 'Interior', 'Polish'}),
+        pickupRequested: true,
+      ),
+      360,
+    );
+  });
 }
 
 double _contrastRatio(material.Color foreground, material.Color background) {

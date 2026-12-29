@@ -489,6 +489,19 @@ double pickupTotalPrice(
   required bool pickupRequested,
 }) => servicePrice + (pickupRequested ? pickupDeliveryFee : 0);
 
+double maxPickupDeliveryFee(
+  Iterable<Map<String, dynamic>> services,
+  Set<String> selectedNames,
+) {
+  var maxFee = 0.0;
+  for (final row in services) {
+    if (!selectedNames.contains(row['name']?.toString())) continue;
+    final fee = asDouble(row['pickup_delivery_fee']);
+    if (fee > maxFee) maxFee = fee;
+  }
+  return maxFee;
+}
+
 double priceAfterDiscount(Object? price, Object? discountPercent) {
   final percent = asDouble(discountPercent).clamp(0, 100).toDouble();
   final discounted = asDouble(price) * (100 - percent) / 100;

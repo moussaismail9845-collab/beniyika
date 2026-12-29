@@ -1068,14 +1068,8 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
     _customerPhone.text = widget.user.userMetadata?['phone']?.toString() ?? '';
   }
 
-  double get _pickupDeliveryFee {
-    return widget.services
-        .where((row) => _services.contains(row['name']?.toString()))
-        .fold<double>(
-          0,
-          (sum, row) => sum + asDouble(row['pickup_delivery_fee']),
-        );
-  }
+  double get _pickupDeliveryFee =>
+      maxPickupDeliveryFee(widget.services, _services);
 
   double get _displayedPrice => pickupTotalPrice(
     _price,
