@@ -25,7 +25,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     final results = await Future.wait([
       widget.client
           .from('washes')
-          .select('id,name,city,phone,logo_url,is_open,subscription_status')
+          .select(adminWashSelectColumns)
           .timeout(_initialQueryTimeout),
       widget.client
           .from('wash_complaints')
@@ -202,7 +202,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         ),
                         Text(
                           '${context.l10n.text('subscription_plan')}: '
-                          '${wash['subscription_plan']?.toString().trim().isNotEmpty == true ? wash['subscription_plan'] : context.l10n.text('plan_not_set')} · '
+                          '${subscriptionPlanLabel(context.l10n, wash['subscription_status'], wash['subscription_plan'])} · '
                           '${subscriptionCurrencyCode(
                             (widget.user.userMetadata?['country_code'] ??
                                     widget.user.userMetadata?['country'])
@@ -279,15 +279,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         ],
                         onChanged: (value) {
                           if (value != null) {
-                            _setWash(wash, {
-                              'subscription_status': value,
-                              'is_active': value != 'expired',
-                              if (value == 'trial')
-                                'trial_ends_at': DateTime.now()
-                                    .toUtc()
-                                    .add(const Duration(days: 14))
-                                    .toIso8601String(),
-                            });
+                            _setWash(wash, subscriptionChangesForStatus(value));
                           }
                         },
                       ),
@@ -375,12 +367,18 @@ class _AdminDashboardState extends State<AdminDashboard> {
     Map<String, dynamic> wash,
     Map<String, dynamic> changes,
   ) async {
-    try {
-      await widget.client.from('washes').update(changes).eq('id', wash['id']);
-      await _refresh();
-    } catch (error) {
-      if (mounted) _showError(error);
-    }
+    final ok = await guardWashUpdate(
+      () => widget.client
+          .from('washes')
+          .update(changes)
+          .eq('id', wash['id'])
+          .select('id')
+          .single(),
+      onError: (error) {
+        if (mounted) _showError(error);
+      },
+    );
+    if (ok && mounted) await _refresh();
   }
 
   Future<void> _resolveComplaint(Map<String, dynamic> complaint) async {

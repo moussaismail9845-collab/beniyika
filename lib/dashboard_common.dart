@@ -124,7 +124,7 @@ SubscriptionQuote subscriptionQuoteForCountry(String? countryCode) {
   return const SubscriptionQuote(currencyCode: 'USD', symbol: '\$');
 }
 
-const subscriptionTrialDays = 14;
+const subscriptionTrialDays = 7;
 const subscriptionPreExpiryAlertDays = 3;
 
 DateTime? subscriptionTrialExpiry(Object? createdAt) {
@@ -138,6 +138,62 @@ bool shouldShowSubscriptionExpiryAlert(Object? expiresAt, {DateTime? now}) {
       remaining >= 0 &&
       remaining <= subscriptionPreExpiryAlertDays;
 }
+
+/// Columns fetched for each wash row in the admin dashboard list.
+const adminWashSelectColumns =
+    'id,name,city,phone,logo_url,is_open,subscription_status,subscription_plan,'
+    'trial_ends_at';
+
+/// Returns the human-readable subscription plan label. Only [monthly] and
+/// [annual] are accepted; a trial or unknown/missing plan reads as "not set".
+String subscriptionPlanLabel(
+  AppLocalizations l10n,
+  Object? status,
+  Object? plan,
+) {
+  final normalized = plan?.toString().trim();
+  final valid = normalized == 'monthly' || normalized == 'annual';
+  if (status?.toString() == 'trial' || !valid) {
+    return l10n.text('plan_not_set');
+  }
+  return normalized!;
+}
+
+/// Builds the update payload for switching a wash's subscription status.
+Map<String, dynamic> subscriptionChangesForStatus(String status) {
+  switch (status) {
+    case 'active':
+      return {'subscription_status': 'active', 'is_active': true};
+    case 'expired':
+      return {'subscription_status': 'expired', 'is_active': false};
+    case 'trial':
+      return {
+        'subscription_status': 'trial',
+        'is_active': true,
+        'trial_ends_at': DateTime.now()
+            .toUtc()
+            .add(const Duration(days: subscriptionTrialDays))
+            .toIso8601String(),
+      };
+    default:
+      throw ArgumentError.value(status, 'status', 'Unknown subscription status');
+  }
+}
+
+/// Runs [update], routing any error to [onError]. Returns true on success.
+Future<bool> guardWashUpdate(
+  Future<void> Function() update, {
+  required void Function(Object error) onError,
+}) async {
+  try {
+    await update();
+    return true;
+  } catch (error) {
+    onError(error);
+    return false;
+  }
+}
+
 const carBrandSuggestions = <String>[
   'Acura',
   'Alfa Romeo',
