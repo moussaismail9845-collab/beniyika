@@ -124,7 +124,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
 
   Future<_WashPage> _fetchWashPage(int page) async {
     final search = _washSearchController.text.trim();
-    var query = widget.client.from('washes').select();
+    var query = widget.client.from('washes').select(customerWashSelectColumns);
     if (!_showAllCities && _city?.trim().isNotEmpty == true) {
       query = query.ilike('city', _city!);
     }

@@ -144,6 +144,17 @@ const adminWashSelectColumns =
     'id,name,city,phone,logo_url,is_open,subscription_status,subscription_plan,'
     'trial_ends_at';
 
+/// Columns fetched for each wash row in the customer browse/search list.
+const customerWashSelectColumns =
+    'id,name,address,city,phone,logo_url,is_open,is_busy,rating,rating_count,'
+    'loyalty_offer,loyalty_target,latitude,longitude';
+
+/// Columns fetched for the single wash loaded by the owner dashboard.
+const ownerWashSelectColumns =
+    'id,name,address,city,phone,owner_id,logo_url,latitude,longitude,is_open,'
+    'is_busy,staff_perms,subscription_plan,subscription_status,trial_ends_at,'
+    'loyalty_offer,loyalty_target,custom_debt_msg,custom_ready_msg';
+
 /// Returns the human-readable subscription plan label. Only [monthly] and
 /// [annual] are accepted; a trial or unknown/missing plan reads as "not set".
 String subscriptionPlanLabel(
