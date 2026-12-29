@@ -526,12 +526,13 @@ void main() {
       'subscription_status': 'expired',
       'is_active': false,
     });
-    final trial = subscriptionChangesForStatus('trial');
+    final fixedNow = DateTime.utc(2026, 1, 1, 12);
+    final trial = subscriptionChangesForStatus('trial', now: fixedNow);
     expect(trial['subscription_status'], 'trial');
     expect(trial['is_active'], true);
     final endsAt = DateTime.parse(trial['trial_ends_at'] as String);
     expect(
-      endsAt.difference(DateTime.now().toUtc()).inDays,
+      endsAt.difference(fixedNow).inDays,
       subscriptionTrialDays,
     );
     expect(() => subscriptionChangesForStatus('bogus'), throwsArgumentError);

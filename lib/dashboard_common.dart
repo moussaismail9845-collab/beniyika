@@ -156,22 +156,22 @@ String subscriptionPlanLabel(
   if (status?.toString() == 'trial' || !valid) {
     return l10n.text('plan_not_set');
   }
-  return normalized!;
+  return l10n.text(normalized!);
 }
 
 /// Builds the update payload for switching a wash's subscription status.
-Map<String, dynamic> subscriptionChangesForStatus(String status) {
+Map<String, dynamic> subscriptionChangesForStatus(String status, {DateTime? now}) {
   switch (status) {
     case 'active':
       return {'subscription_status': 'active', 'is_active': true};
     case 'expired':
       return {'subscription_status': 'expired', 'is_active': false};
     case 'trial':
+      final base = (now ?? DateTime.now()).toUtc();
       return {
         'subscription_status': 'trial',
         'is_active': true,
-        'trial_ends_at': DateTime.now()
-            .toUtc()
+        'trial_ends_at': base
             .add(const Duration(days: subscriptionTrialDays))
             .toIso8601String(),
       };
