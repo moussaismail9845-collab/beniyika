@@ -503,9 +503,7 @@ double maxPickupDeliveryFee(
 }
 
 double priceAfterDiscount(Object? price, Object? discountPercent) {
-  final percent = asDouble(discountPercent).clamp(0, 100).toDouble();
-  final discounted = asDouble(price) * (100 - percent) / 100;
-  return (discounted * 100).round() / 100;
+  return asDouble(price);
 }
 
 String percentageText(Object? value) {

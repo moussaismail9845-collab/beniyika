@@ -1491,8 +1491,13 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
   @override
   void initState() {
     super.initState();
-    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) setState(() => _ticket = _load());
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) async {
+      try {
+        final fresh = await _load();
+        if (mounted && fresh != null) {
+          setState(() => _ticket = Future.value(fresh));
+        }
+      } catch (_) {}
     });
   }
 
@@ -1674,9 +1679,19 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
           'p_track_token': ticket['track_token'],
         },
       );
-      if (mounted) setState(() => _ticket = _load());
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.text('inquiry_sent'))),
+        );
+        setState(() => _ticket = _load());
+      }
     } catch (error) {
-      if (mounted) _trackingMessage(error.toString());
+      debugPrint('Error sending inquiry: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.text('operation_error'))),
+        );
+      }
     }
   }
 
