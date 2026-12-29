@@ -1189,6 +1189,14 @@ class _ActiveBoard extends StatelessWidget {
     await launchWhatsApp(context, phone, message);
   }
 
+  Future<void> _sendTrackingLink(BuildContext context, Map<String, dynamic> ticket) async {
+    final phone = ticket['customer_phone']?.toString() ?? '';
+    final token = ticket['track_token']?.toString() ?? '';
+    if (token.isEmpty) return;
+    final link = Uri.base.replace(queryParameters: {'track': token}).toString();
+    await launchWhatsApp(context, phone, context.l10n.text('tracking_link') + ': $link');
+  }
+
   Object? _stageStartedAt(Map<String, dynamic> ticket) {
     return switch (ticket['status']) {
       'washing' => ticket['started_at'] ?? ticket['created_at'],
@@ -1473,6 +1481,11 @@ class _AppointmentsTab extends StatelessWidget {
                           ),
                           icon: const Icon(Icons.cancel_outlined),
                           label: Text(context.l10n.text('cancel_appointment')),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _sendTrackingLink(context, ticket),
+                          icon: const Icon(Icons.link),
+                          label: Text(context.l10n.text('tracking_link')),
                         ),
                       ],
                       if (ticket['status'] == 'picking_up')
