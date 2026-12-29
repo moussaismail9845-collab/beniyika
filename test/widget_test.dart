@@ -490,6 +490,82 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  test('admin wash list selects the subscription plan column', () {
+    expect(adminWashSelectColumns, contains('subscription_plan'));
+    expect(adminWashSelectColumns, contains('id'));
+    expect(adminWashSelectColumns, contains('name'));
+    expect(adminWashSelectColumns, contains('subscription_status'));
+    expect(adminWashSelectColumns, contains('is_open'));
+    expect(adminWashSelectColumns, contains('city'));
+    expect(adminWashSelectColumns, contains('trial_ends_at'));
+  });
+
+  test('subscription plan label accepts only monthly and annual', () {
+    const l10n = AppLocalizations(Locale('en'));
+    expect(subscriptionPlanLabel(l10n, 'active', 'monthly'), 'Monthly');
+    expect(subscriptionPlanLabel(l10n, 'active', 'annual'), 'Annual');
+    expect(subscriptionPlanLabel(l10n, 'active', 'weekly'), 'Not set');
+    expect(subscriptionPlanLabel(l10n, 'active', null), 'Not set');
+    expect(subscriptionPlanLabel(l10n, 'active', ''), 'Not set');
+  });
+
+  test('trial subscription shows an undefined plan', () {
+    const l10n = AppLocalizations(Locale('en'));
+    expect(subscriptionPlanLabel(l10n, 'trial', 'monthly'), 'Not set');
+    expect(subscriptionPlanLabel(l10n, 'trial', 'annual'), 'Not set');
+    expect(subscriptionPlanLabel(l10n, 'trial', null), 'Not set');
+  });
+
+  test('subscription status changes build the expected update payloads', () {
+    expect(subscriptionChangesForStatus('active'), {
+      'subscription_status': 'active',
+      'is_active': true,
+    });
+    expect(subscriptionChangesForStatus('expired'), {
+      'subscription_status': 'expired',
+      'is_active': false,
+    });
+    final fixedNow = DateTime.utc(2026, 1, 1, 12);
+    final trial = subscriptionChangesForStatus('trial', now: fixedNow);
+    expect(trial['subscription_status'], 'trial');
+    expect(trial['is_active'], true);
+    final endsAt = DateTime.parse(trial['trial_ends_at'] as String);
+    expect(
+      endsAt.difference(fixedNow).inDays,
+      subscriptionTrialDays,
+    );
+    expect(() => subscriptionChangesForStatus('bogus'), throwsArgumentError);
+  });
+
+  test('trial duration is unified to seven days', () {
+    expect(subscriptionTrialDays, 7);
+    expect(
+      subscriptionTrialExpiry(DateTime(2026, 1, 1)),
+      DateTime(2026, 1, 8),
+    );
+  });
+
+  test('wash update routes errors and reports whether a row was updated', () async {
+    var errors = <Object>[];
+    final failed = await guardWashUpdate(
+      () async => throw StateError('no rows updated'),
+      onError: errors.add,
+    );
+    expect(failed, isFalse);
+    expect(errors, hasLength(1));
+    expect((errors.single as StateError).message, 'no rows updated');
+
+    errors = <Object>[];
+    var ran = false;
+    final succeeded = await guardWashUpdate(
+      () async => ran = true,
+      onError: errors.add,
+    );
+    expect(succeeded, isTrue);
+    expect(ran, isTrue);
+    expect(errors, isEmpty);
+  });
 }
 
 double _contrastRatio(material.Color foreground, material.Color background) {
