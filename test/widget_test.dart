@@ -501,6 +501,44 @@ void main() {
     expect(adminWashSelectColumns, contains('trial_ends_at'));
   });
 
+  test('wash reads use explicit columns only and never request pins', () {
+    const allowed = {
+      'id', 'name', 'address', 'city', 'phone', 'owner_id', 'logo_url',
+      'lat', 'lng', 'latitude', 'longitude', 'is_open', 'is_busy',
+      'is_active', 'working_hours', 'created_at', 'rating', 'rating_count',
+      'loyalty_offer', 'loyalty_target', 'custom_debt_msg',
+      'custom_ready_msg', 'staff_perms', 'subscription_plan',
+      'subscription_status', 'trial_ends_at',
+    };
+    const forbidden = {'owner_pin', 'staff_pin'};
+    for (final columns in [
+      adminWashSelectColumns,
+      customerWashSelectColumns,
+      ownerWashSelectColumns,
+    ]) {
+      expect(columns, isNotEmpty);
+      expect(columns, isNot('*'));
+      expect(columns.trim(), isNot(''));
+      final list = columns.split(',').map((c) => c.trim()).toList();
+      expect(list, isNotEmpty);
+      for (final column in list) {
+        expect(column, isNotEmpty, reason: 'empty column in "$columns"');
+        expect(
+          allowed,
+          contains(column),
+          reason: 'column "$column" is not in the allowed list',
+        );
+        expect(
+          forbidden,
+          isNot(contains(column)),
+          reason: 'column "$column" must never be selected directly',
+        );
+      }
+      expect(list.toSet().length, list.length,
+          reason: 'duplicate columns in "$columns"');
+    }
+  });
+
   test('subscription plan label accepts only monthly and annual', () {
     const l10n = AppLocalizations(Locale('en'));
     expect(subscriptionPlanLabel(l10n, 'active', 'monthly'), 'Monthly');

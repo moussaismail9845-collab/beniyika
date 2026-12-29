@@ -7,7 +7,10 @@
 ## Subscription / trial
 - Trial length is centralized in `subscriptionTrialDays` (`lib/dashboard_common.dart`,
   currently 7 days). Set it there, never inline a duration.
-- Admin wash list columns are centralized in `adminWashSelectColumns` (includes
-  `subscription_plan` and `trial_ends_at`). Add new columns there, not inline.
+- Wash reads must always use explicit column lists (never `select()` or `select('*')`).
+  Centralized constants in `lib/dashboard_common.dart`: `adminWashSelectColumns`,
+  `customerWashSelectColumns`, `ownerWashSelectColumns`. Add new columns there, not inline.
+- Never select `owner_pin`/`staff_pin` directly; they are only reachable via the
+  `get_wash_pins` RPC.
 - Admin subscription plan display accepts only `monthly`/`annual`; trial/unknown
   shows as "not set" via `subscriptionPlanLabel`.

@@ -91,7 +91,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   Future<Map<String, dynamic>?> _loadWash() async {
-    final query = widget.client.from('washes').select();
+    final query = widget.client.from('washes').select(ownerWashSelectColumns);
     Map<String, dynamic>? wash;
     if (widget.isStaff) {
       final washId = widget.staffWashId;
