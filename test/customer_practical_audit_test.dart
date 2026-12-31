@@ -267,7 +267,15 @@ void main() {
       expect(tester.widget<ui.FilledButton>(submit).onPressed,isNotNull);
       expect(submit.hitTestable(),findsOneWidget);
       await tester.tap(submit);
-      await tester.pumpAndSettle();
+      // The marketplace retains its booking spinner while the success/link
+      // modal is open; waiting for *all* animations to stop would time out.
+      // Wait explicitly for the actual expected UI, with a bounded deadline.
+      final tracking=find.text(l10n.text('tracking_link'));
+      for(var frame=0;frame<30 && tracking.evaluate().isEmpty;frame++) {
+        await tester.pump(const Duration(milliseconds:100));
+      }
+      expect(tracking,findsOneWidget,reason:'Booking requests: ${fixture.requests.where((r)=>r[\'path\']==\'wash_tickets\').toList()}');
+      await tester.pump(const Duration(milliseconds:350));
       expect(fixture.inserted,hasLength(1));
       final booking=fixture.inserted.single;
       expect(booking['wash_id'],alpha);
