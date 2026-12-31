@@ -91,21 +91,12 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   Future<Map<String, dynamic>?> _loadWash() async {
-    final query = widget.client.from('washes').select(ownerWashSelectColumns);
-    Map<String, dynamic>? wash;
-    if (widget.isStaff) {
-      final washId = widget.staffWashId;
-      if (washId == null || washId.isEmpty) return null;
-      wash = await query
-          .eq('id', washId)
-          .maybeSingle()
-          .timeout(_initialRequestTimeout);
-    } else {
-      wash = await query
-          .eq('owner_id', widget.user.id)
-          .maybeSingle()
-          .timeout(_initialRequestTimeout);
-    }
+    final washId = widget.isStaff ? widget.staffWashId : null;
+    if (widget.isStaff && (washId == null || washId.isEmpty)) return null;
+    final result = await widget.client
+        .rpc('get_owner_wash_dashboard', params: {'p_wash_id': washId})
+        .timeout(_initialRequestTimeout);
+    final wash = ownerWashDashboardRow(result);
     if (wash == null) return null;
     final trialEndsAt = subscriptionTrialEndsAt(wash['trial_ends_at']);
     if (wash['subscription_status'] == 'trial' && trialEndsAt == null) {
@@ -117,7 +108,6 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             .from('washes')
             .update({'subscription_status': 'expired', 'is_active': false})
             .eq('id', wash['id'])
-            .eq('owner_id', widget.user.id)
             .select('id')
             .single();
         return {...wash, 'subscription_status': 'expired', 'is_active': false};
