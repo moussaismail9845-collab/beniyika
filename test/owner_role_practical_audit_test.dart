@@ -299,6 +299,14 @@ void main() {
       final fixture=_Fixture();
       final l10n=AppLocalizations(locale);
       final client=await _openOwner(tester,fixture,locale);
+      var checkpoint='initial board';
+      final originalError=ui.FlutterError.onError;
+      ui.FlutterError.onError=(details){
+        if(details.exceptionAsString().contains('RenderFlex overflowed')) {
+          ui.debugPrint('AUDIT ${locale.languageCode} layout at $checkpoint: ${details.toString()}');
+        }
+        originalError?.call(details);
+      };
       try {
         final board=find.byType(ActiveBoard);
         expect(board,findsOneWidget);
@@ -313,6 +321,7 @@ void main() {
         await tester.enterText(search,'27WAIT111');
         await tester.pumpAndSettle();
         expect(waiting,findsOneWidget);
+        checkpoint='stage action';
         await tester.tap(find.descendant(of:waiting,matching:find.text(l10n.text('compact_start'))));
         await tester.pumpAndSettle();
         expect(fixture.writes.where((w)=>w['kind']=='transition').single['p_new_status'],'washing');
@@ -327,6 +336,7 @@ void main() {
         await tester.pump(const Duration(seconds:5));
         await tester.pumpAndSettle();
         expect(addVehicle.hitTestable(),findsOneWidget);
+        checkpoint='open add form';
         await tester.tap(addVehicle);
         await tester.pumpAndSettle();
         final plate=find.byKey(const ui.ValueKey('owner_walkin_plate'));
@@ -339,16 +349,19 @@ void main() {
         expect(plateField.focusNode?.hasFocus,false);
         ui.debugPrint('AUDIT ${locale.languageCode}: plate is not focused when Add opens (observed extra tap)');
         await tester.ensureVisible(plate);
+        checkpoint='unformatted returning plate';
         await tester.enterText(plate,'27OLD444');
         await tester.pump(const Duration(milliseconds:800));
         await tester.pumpAndSettle();
         expect(tester.widget<ui.TextFormField>(contact).controller!.text,isEmpty);
         ui.debugPrint('AUDIT ${locale.languageCode}: plate separator change misses historical contact (observed exact-match gap)');
+        checkpoint='exact returning plate';
         await tester.enterText(plate,'27 OLD 444');
         await tester.pump(const Duration(milliseconds:800));
         await tester.pumpAndSettle();
         expect(tester.widget<ui.TextFormField>(contact).controller!.text,'Fixture returning customer');
         expect(tester.widget<ui.TextFormField>(phone).controller!.text,'05321234567');
+        checkpoint='service selection';
         final service=find.byType(ui.DropdownButtonFormField<String>).last;
         await tester.ensureVisible(service);
         await tester.tap(service);
@@ -356,6 +369,7 @@ void main() {
         await tester.tap(find.text('Fixture wash').last);
         await tester.pumpAndSettle();
         expect(tester.widget<ui.TextFormField>(price).controller!.text,'100.00');
+        checkpoint='add and sync';
         final addOnly=find.text(l10n.text('add_only'));
         await tester.ensureVisible(addOnly);
         await tester.tap(addOnly);
@@ -368,8 +382,10 @@ void main() {
         expect(inserted['car_size'],'sedan');
         expect(find.byKey(const ui.ValueKey('audit-new-ticket')),findsOneWidget);
         expect(fixture.unexpected,isEmpty);
+        ui.debugPrint('AUDIT ${locale.languageCode}: exact plate fills name/phone, picks sedan price 100, queues exactly one insertion and renders new card (workflow passed)');
         expect(tester.takeException(),isNull);
       } finally {
+        ui.FlutterError.onError=originalError;
         await _closeOwner(tester,client);
       }
     });
@@ -379,6 +395,7 @@ void main() {
       tester.view.devicePixelRatio=1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      final allClipped=<String>[];
       for(final scale in [1.0,1.3]) {
       final fixture=_Fixture();
       final client=await _openOwner(tester,fixture,locale,textScale:scale);
@@ -393,18 +410,23 @@ void main() {
           expect(finder,findsOneWidget);
           final paragraph=tester.renderObject<RenderParagraph>(finder);
           final boxes=paragraph.getBoxesForSelection(ui.TextSelection(baseOffset:0,extentOffset:label.length));
-          final origin=paragraph.localToGlobal(ui.Offset.zero);
           final bounds=tester.getRect(nav);
-          final outside=boxes.any((box)=>box.bottom>paragraph.size.height+1||box.right>paragraph.size.width+1||origin.dy+box.bottom>bounds.bottom+1||origin.dy+box.top<bounds.top-1);
+          final targetBounds=tester.getRect(finder);
+          final outside=boxes.any((box){
+            final top=paragraph.localToGlobal(ui.Offset(box.left,box.top));
+            final bottom=paragraph.localToGlobal(ui.Offset(box.right,box.bottom));
+            return box.left < -1 || box.right > paragraph.size.width+1 || box.bottom > paragraph.size.height+1 || top.dx<targetBounds.left-1 || bottom.dx>targetBounds.right+1 || top.dy<bounds.top-1 || bottom.dy>bounds.bottom+1;
+          });
           if(paragraph.didExceedMaxLines||outside) clipped.add(label);
           ui.debugPrint('AUDIT ${locale.languageCode} navigation scale=$scale "$label": width=${tester.getRect(finder).width}, clipped=${paragraph.didExceedMaxLines||outside}');
         }
-        expect(clipped,isEmpty,reason:'Owner navigation labels clipped at 320px scale $scale');
+        allClipped.addAll(clipped.map((label)=>'$scale: $label'));
         expect(tester.takeException(),isNull);
       } finally {
         await _closeOwner(tester,client);
       }
       }
+      expect(allClipped,isEmpty,reason:'Owner navigation labels clipped at 320px');
     });
   }
 }
