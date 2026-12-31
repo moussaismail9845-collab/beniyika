@@ -170,8 +170,8 @@ class _Fixture {
       'expires_in':86400,'expires_at':expires,'user':user};
   }
 
-  http.Response _response(Object? body, [int status=200]) => http.Response(
-    jsonEncode(body),status,headers:{'content-type':'application/json'});
+  http.Response _response(http.Request request,Object? body, [int status=200]) => http.Response(
+    jsonEncode(body),status,request:request,headers:{'content-type':'application/json'});
 
   List<Map<String,dynamic>> _filter(http.Request request) {
     final q=request.url.queryParameters;
@@ -197,8 +197,8 @@ class _Fixture {
     if(request.url.host!=_host) throw StateError('Unexpected network host: ${request.url.host}');
     final path=request.url.path;
     requests.add('${request.method} $path?${request.url.query}');
-    if(path=='/auth/v1/token' && request.method=='POST') return _response(_session());
-    if(path=='/rest/v1/rpc/get_owner_wash_dashboard') return _response([wash]);
+    if(path=='/auth/v1/token' && request.method=='POST') return _response(request,_session());
+    if(path=='/rest/v1/rpc/get_owner_wash_dashboard') return _response(request,[wash]);
     if(path=='/rest/v1/rpc/advance_ticket_status') {
       final data=Map<String,dynamic>.from(jsonDecode(request.body) as Map);
       final row=tickets.firstWhere((r)=>r['id']==data['p_ticket_id']);
@@ -207,36 +207,36 @@ class _Fixture {
       if(row['status']=='washing') row['started_at']=DateTime.now().toUtc().toIso8601String();
       writes.add({'kind':'transition',...data});
       for(final socket in sockets) { socket.changed(row,old); }
-      return _response(null);
+      return _response(request,null);
     }
     if(path=='/rest/v1/wash_services' && request.method=='GET') {
-      return _response([
+      return _response(request,[
         {'id':'fixture-service','wash_id':_wash,'name':'Fixture wash',
           'price':100,'price_sedan':100,'price_suv':150,'price_pickup':180,'discount_percent':0},
       ]);
     }
-    if(path=='/rest/v1/expenses' && request.method=='GET') return _response([]);
+    if(path=='/rest/v1/expenses' && request.method=='GET') return _response(request,[]);
     if(path=='/rest/v1/vehicles' && request.method=='GET') {
       final exact=request.url.queryParameters['plate_number']=='eq.27 OLD 444';
-      return _response(exact ? [
+      return _response(request,exact ? [
         {'wash_id':_wash,'plate_number':'27 OLD 444','car_brand':'Kia Rio','car_model':'Rio',
           'customer_name':'Fixture returning customer','customer_phone':'05321234567',
           'loyalty_points':2,'total_debt':0}
       ] : []);
     }
     if(path=='/rest/v1/wash_tickets') {
-      if(request.method=='GET') return _response(_filter(request));
+      if(request.method=='GET') return _response(request,_filter(request));
       if(request.method=='POST') {
         final data=Map<String,dynamic>.from(jsonDecode(request.body) as Map);
         writes.add({'kind':'insert',...data});
         final row={'id':'audit-new-ticket',...data,'track_token':'00000000-0000-4000-8000-000000000001'};
         tickets.add(row);
         for(final socket in sockets) { socket.changed(row,null); }
-        return _response(null,201);
+        return _response(request,null,201);
       }
     }
     unexpected.add('${request.method} $path');
-    return _response({'code':'AUDIT_UNKNOWN','message':'Unexpected fixture route $path'},404);
+    return _response(request,{'code':'AUDIT_UNKNOWN','message':'Unexpected fixture route $path'},404);
   }
 
   Future<SupabaseClient> open() async {
