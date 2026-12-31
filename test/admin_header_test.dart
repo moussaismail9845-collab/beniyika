@@ -25,7 +25,7 @@ void main() {
       for (final locale in [const ui.Locale('ar'), const ui.Locale('en')]) {
         tester.view.physicalSize = Size(width, 800);
         await tester.pumpWidget(ui.MaterialApp(
-          key: ui.ValueKey('${width}-${locale.languageCode}'),
+          key: ui.ValueKey('$width-${locale.languageCode}'),
           locale: locale,
           theme: buildOtoWashTheme(locale.languageCode == 'ar' ? 'Cairo' : 'Montserrat'),
           localizationsDelegates: const [AppLocalizations.delegate, ...ui.GlobalMaterialLocalizations.delegates, fl.GlobalWidgetsLocalizations.delegate],
