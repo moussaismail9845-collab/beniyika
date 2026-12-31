@@ -505,7 +505,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                               client: widget.client,
                               onChangeStatus: _advance,
                             ),
-                            _CashReportsTab(client: widget.client, wash: wash),
+                            _CashReportsTab(client: widget.client, wash: wash, canManageCash: !widget.isStaff, visible: _tab == 2),
                           ],
                         ),
                 ),
@@ -3353,10 +3353,12 @@ class CashReportSummary {
 }
 
 class _CashReportsTab extends StatefulWidget {
-  const _CashReportsTab({required this.client, required this.wash});
+  const _CashReportsTab({required this.client, required this.wash, required this.canManageCash, required this.visible});
 
   final SupabaseClient client;
   final Map<String, dynamic> wash;
+  final bool canManageCash;
+  final bool visible;
 
   @override
   State<_CashReportsTab> createState() => _CashReportsTabState();
@@ -3404,54 +3406,54 @@ class _CashReportsTabState extends State<_CashReportsTab> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Material(
-          color: Theme.of(context).colorScheme.surface,
-          child: Row(
-            children: [
-              _cashTab(context.l10n.text('washed_cars'), 0),
-              _cashTab(context.l10n.text('expenses'), 1),
-              _cashTab(context.l10n.text('unpaid_debts'), 2),
-            ],
-          ),
-        ),
-        Expanded(
-          child: IndexedStack(
-            index: _tab,
-            children: [_washedCars(), _expensesView(), _debtsView()],
-          ),
-        ),
-      ],
-    );
+  void didUpdateWidget(covariant _CashReportsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((!oldWidget.visible && widget.visible) || oldWidget.wash['id'] != widget.wash['id']) {
+      _tickets = _loadTickets();
+      _expenses = _loadExpenses();
+    }
   }
 
-  Widget _cashTab(String title, int index) => Expanded(
-    child: InkWell(
-      onTap: () => setState(() => _tab = index),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 4),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: _tab == index ? dashboardBlue : Colors.transparent,
-              width: 2,
-            ),
-          ),
-        ),
-        child: Text(
-          title,
-          maxLines: 1,
-          textAlign: TextAlign.center,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: _tab == index ? dashboardBlue : dashboardMuted,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
+  @override
+  Widget build(BuildContext context) => Column(children: [
+    Material(color: Theme.of(context).colorScheme.surface, child: Row(children: [
+      _cashTab(context.l10n.text('cash_overview'), Icons.dashboard_outlined, 0),
+      if (widget.canManageCash) _cashTab(context.l10n.text('expenses'), Icons.receipt_long_outlined, 1),
+      _cashTab(context.l10n.text('unpaid_debts'), Icons.account_balance_wallet_outlined, 2),
+    ])),
+    Expanded(child: IndexedStack(index: _tab, children: [_washedCars(), _expensesView(), _debtsView()])),
+    if (widget.canManageCash) _closeDayBar(),
+  ]);
+
+  Widget _cashTab(String title, IconData icon, int index) => Expanded(child: InkWell(
+    onTap: () => setState(() => _tab = index),
+    child: Container(
+      padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: _tab == index ? dashboardGold : Colors.transparent, width: 2))),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 20, color: _tab == index ? dashboardGold : dashboardMuted),
+        const SizedBox(height: 4),
+        Text(title, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: TextStyle(color: _tab == index ? dashboardGold : dashboardMuted, fontSize: 12, fontWeight: FontWeight.w700)),
+      ]),
+    ),
+  ));
+
+  Widget _closeDayBar() => FutureBuilder<List<Map<String, dynamic>>>(
+    future: _tickets,
+    builder: (context, tickets) => FutureBuilder<List<Map<String, dynamic>>>(
+      future: _expenses,
+      builder: (context, expenses) {
+        final ready = tickets.connectionState == ConnectionState.done && tickets.hasData && !tickets.hasError && expenses.connectionState == ConnectionState.done && expenses.hasData && !expenses.hasError;
+        return Material(color: Theme.of(context).colorScheme.surface, child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          child: SizedBox(width: double.infinity, child: FilledButton.icon(
+            onPressed: ready && !_isClosing ? () => _closeDay() : null,
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            icon: _isClosing ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.lock_clock),
+            label: Text(context.l10n.text('close_day')),
+          )),
+        ));
+      },
     ),
   );
 
@@ -3508,19 +3510,14 @@ class _CashReportsTabState extends State<_CashReportsTab> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          _summaryCard(context, context.l10n.text('today'), today),
+          _todayCashCard(context, today),
           StagePerformanceCard(tickets: rows.where((ticket) {
             final end = dateTime(ticket['completed_at']);
             return end != null && !end.isBefore(todayStart) && end.isBefore(todayEnd);
           }).toList()),
           _summaryCard(context, context.l10n.text('this_month'), month),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _isClosing ? null : () => _closeDay(rows),
-            icon: const Icon(Icons.lock_clock),
-            label: Text(context.l10n.text('daily_closing')),
-          ),
           const SizedBox(height: 14),
+          Text(context.l10n.text('washed_cars'), style: Theme.of(context).textTheme.titleMedium),
           for (final ticket in rows)
             ExpansionTile(
               leading: const Icon(Icons.local_car_wash_outlined),
@@ -3556,7 +3553,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: FilledButton.icon(
-                onPressed: _addExpense,
+                onPressed: widget.canManageCash ? _addExpense : null,
                 icon: const Icon(Icons.add),
                 label: Text(context.l10n.text('add_expense')),
               ),
@@ -3652,6 +3649,40 @@ class _CashReportsTabState extends State<_CashReportsTab> {
     },
   );
 
+  Widget _todayCashCard(BuildContext context, CashReportSummary summary) => Card(
+    child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(context.l10n.text('today'), style: Theme.of(context).textTheme.titleMedium),
+      Text(context.l10n.text('cars_count').replaceAll('{count}', '${summary.carsCount}'), style: const TextStyle(color: dashboardMuted)),
+      const SizedBox(height: 10),
+      LayoutBuilder(builder: (context, constraints) {
+        final width = constraints.maxWidth < 220 ? constraints.maxWidth : (constraints.maxWidth - 8) / 2;
+        return Wrap(spacing: 8, runSpacing: 8, children: [
+          _cashMetric(context, width, 'total_sales', summary.sales),
+          _cashMetric(context, width, 'collected', summary.collected),
+          if (widget.canManageCash) _cashMetric(context, width, 'total_expenses', summary.expenses, onTap: () => setState(() => _tab = 1)),
+          _cashMetric(context, width, 'unpaid_debt', summary.unpaidDebt, onTap: () => setState(() => _tab = 2)),
+          if (widget.canManageCash) _cashMetric(context, constraints.maxWidth, 'net', summary.net, emphasize: true),
+        ]);
+      }),
+      if (widget.canManageCash) ...[
+        const SizedBox(height: 10),
+        OutlinedButton.icon(onPressed: _addExpense, icon: const Icon(Icons.add), label: Text(context.l10n.text('add_expense'))),
+      ],
+    ])),
+  );
+
+  Widget _cashMetric(BuildContext context, double width, String label, double value, {VoidCallback? onTap, bool emphasize = false}) => SizedBox(
+    width: width,
+    child: Material(color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(12), child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(12), child: Container(
+      padding: const EdgeInsets.all(10), decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: emphasize ? dashboardGold : Theme.of(context).colorScheme.outlineVariant)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [Expanded(child: Text(context.l10n.text(label), style: const TextStyle(color: dashboardMuted, fontSize: 12))), if (onTap != null) const Icon(Icons.chevron_right, size: 18)]),
+        const SizedBox(height: 5),
+        FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(money(value), style: TextStyle(fontSize: emphasize ? 24 : 18, fontWeight: FontWeight.w800, color: emphasize ? (value < 0 ? Theme.of(context).colorScheme.error : dashboardGold) : null))),
+      ]),
+    ))),
+  );
+
   Widget _summaryCard(
     BuildContext context,
     String title,
@@ -3683,8 +3714,8 @@ class _CashReportsTabState extends State<_CashReportsTab> {
         _summaryLine(context, 'total_sales', summary.sales),
         _summaryLine(context, 'collected', summary.collected),
         _summaryLine(context, 'unpaid_debt', summary.unpaidDebt),
-        _summaryLine(context, 'total_expenses', summary.expenses),
-        _summaryLine(context, 'net', summary.net, emphasize: true),
+        if (widget.canManageCash) _summaryLine(context, 'total_expenses', summary.expenses),
+        if (widget.canManageCash) _summaryLine(context, 'net', summary.net, emphasize: true),
       ];
 
   Widget _summaryLine(
@@ -3728,6 +3759,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
   );
 
   Future<void> _addExpense() async {
+    if (!widget.canManageCash) return;
     final title = TextEditingController();
     final amount = TextEditingController();
     final result = await showDialog<bool>(
@@ -3785,8 +3817,8 @@ class _CashReportsTabState extends State<_CashReportsTab> {
     amount.dispose();
   }
 
-  Future<void> _closeDay(List<Map<String, dynamic>> tickets) async {
-    if (_isClosing) return;
+  Future<void> _closeDay() async {
+    if (!widget.canManageCash || _isClosing) return;
     setState(() => _isClosing = true);
     try {
       final now = DateTime.now();
@@ -3805,8 +3837,9 @@ class _CashReportsTabState extends State<_CashReportsTab> {
           .gte('created_at', dayStart.toUtc().toIso8601String())
           .lt('created_at', dayEnd.toUtc().toIso8601String())
           .timeout(_initialRequestTimeout);
+      final currentTickets = await _loadTickets();
       final summary = CashReportSummary.fromRows(
-        tickets: tickets,
+        tickets: currentTickets,
         expenses: expenses,
         start: dayStart,
         end: dayEnd,
