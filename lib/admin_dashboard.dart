@@ -9,6 +9,88 @@ import 'dashboard_common.dart';
 
 const _initialQueryTimeout = Duration(seconds: 20);
 
+PreferredSizeWidget buildAdminAppBar(
+  BuildContext context, {
+  required SupabaseClient client,
+  required Future<void> Function() onRefresh,
+}) {
+  List<Widget> actions(BuildContext actionContext, {VoidCallback? dismiss}) => [
+    IconButton(
+      tooltip: actionContext.l10n.text('refresh'),
+      onPressed: () async {
+        dismiss?.call();
+        await onRefresh();
+      },
+      icon: const Icon(Icons.refresh),
+    ),
+    const PwaInstallAction(),
+    const LanguageSwitcher(),
+    ChangePasswordAction(client: client),
+    IconButton(
+      tooltip: actionContext.l10n.text('sign_out'),
+      onPressed: () async {
+        dismiss?.call();
+        await client.auth.signOut();
+      },
+      icon: const Icon(Icons.logout),
+    ),
+  ];
+
+  final compact = MediaQuery.sizeOf(context).width < 600;
+  return AppBar(
+    title: FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: Text(
+        context.l10n.text('admin_dashboard'),
+        maxLines: 1,
+        softWrap: false,
+      ),
+    ),
+    actions: compact
+        ? [
+            IconButton(
+              key: const ValueKey('admin-more-actions'),
+              tooltip: MaterialLocalizations.of(context).moreButtonTooltip,
+              icon: const Icon(Icons.more_vert),
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                builder: (sheetContext) => SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          MaterialLocalizations.of(sheetContext).moreButtonTooltip,
+                          style: Theme.of(sheetContext).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: actions(
+                            sheetContext,
+                            dismiss: () => Navigator.pop(sheetContext),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: () => Navigator.pop(sheetContext),
+                          child: Text(sheetContext.l10n.text('close')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ]
+        : actions(context),
+  );
+}
+
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key, required this.client, required this.user});
 
@@ -70,24 +152,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(context.l10n.text('admin_dashboard')),
-      actions: [
-        IconButton(
-          tooltip: context.l10n.text('refresh'),
-          onPressed: _refresh,
-          icon: const Icon(Icons.refresh),
-        ),
-        const PwaInstallAction(),
-        const LanguageSwitcher(),
-        ChangePasswordAction(client: widget.client),
-        IconButton(
-          tooltip: context.l10n.text('sign_out'),
-          onPressed: widget.client.auth.signOut,
-          icon: const Icon(Icons.logout),
-        ),
-      ],
-    ),
+    appBar: buildAdminAppBar(context, client: widget.client, onRefresh: _refresh),
     body: WashDoodleBackground(
       child: FutureBuilder<_AdminData>(
         future: _data,
