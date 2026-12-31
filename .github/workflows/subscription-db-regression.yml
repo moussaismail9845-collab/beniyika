@@ -1,0 +1,26 @@
+name: Disposable subscription database regression
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/20261231180000_simple_subscription_payments.sql'
+      - 'database_review/subscription_*_regression.sql'
+      - '.github/workflows/subscription-db-regression.yml'
+jobs:
+  isolated-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only-password
+        options: >-
+          --health-cmd pg_isready --health-interval 10s
+          --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run only inside disposable PostgreSQL service
+        run: |
+          set -e
+          for file in database_review/subscription_fixture_regression.sql supabase/migrations/20261231180000_simple_subscription_payments.sql database_review/subscription_assertions_regression.sql; do
+            docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1 < "$file"
+          done
