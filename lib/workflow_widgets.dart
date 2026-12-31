@@ -85,8 +85,8 @@ class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
           Container(
             margin: const EdgeInsets.only(top: 4),
             decoration: BoxDecoration(
-              color: Colors.white,
-              border: Border.all(color: dashboardMuted.withValues(alpha: 0.25)),
+              color: dashboardPanel,
+              border: Border.all(color: dashboardOutline),
               borderRadius: BorderRadius.circular(12),
             ),
             constraints: const BoxConstraints(maxHeight: 200),
@@ -148,7 +148,7 @@ class TicketStageTimeline extends StatefulWidget {
   const TicketStageTimeline({
     super.key,
     required this.ticket,
-    this.foreground = dashboardNavy,
+    this.foreground = dashboardText,
   });
 
   final Map<String, dynamic> ticket;
@@ -266,7 +266,7 @@ class _WorkflowActionButtonState extends State<WorkflowActionButton> {
     final label = Text(widget.label);
     return widget.outlined
         ? OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: dashboardNavy),
+            style: OutlinedButton.styleFrom(backgroundColor: dashboardPanelRaised, foregroundColor: dashboardText),
             onPressed: action, icon: icon, label: label)
         : FilledButton.icon(onPressed: action, icon: icon, label: label);
   }

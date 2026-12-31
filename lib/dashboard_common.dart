@@ -6,19 +6,30 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'app_localizations.dart';
 
-const dashboardNavy = Color(0xFF102A43);
-const dashboardGold = Color(0xFFF2B84B);
-const dashboardGoldText = Color(0xFF795400);
-const dashboardSand = Color(0xFFF5F7FA);
+// Dark, layered surfaces follow the draws/coupons app's visual hierarchy.
+// Cyan remains OtoWash's brand accent; gold marks the principal action.
+// Stage colors are deliberately independent from the visual brand palette.
+const dashboardNavy = Color(0xFF122138);
+const dashboardSand = Color(0xFF080F20);
+const dashboardGlow = Color(0xFF243858);
+const dashboardPanel = Color(0xFF132237);
+const dashboardPanelRaised = Color(0xFF203955);
+const dashboardOutline = Color(0xFF40546D);
+const dashboardControlOutline = Color(0xFF7188A4);
+const dashboardText = Color(0xFFF1F5F9);
+const dashboardMuted = Color(0xFFC0D0E4);
+const dashboardBlue = Color(0xFF7DD3FC);
+const dashboardGold = Color(0xFFF5CB74);
+const dashboardGoldText = dashboardGold;
+const dashboardDanger = Color(0xFFFCA5A5);
+const dashboardSuccess = Color(0xFF86EFAC);
 const dashboardGreen = Color(0xFF176534);
 const dashboardWaitingBlue = Color(0xFF1D4F91);
 const dashboardWashingPurple = Color(0xFF1D4ED8);
 const dashboardWaitingAmber = Color(0xFF9A4A0A);
 const dashboardReadyGreen = Color(0xFF176534);
 const dashboardDebtRed = Color(0xFFA61B1B);
-const dashboardMuted = Color(0xFF475569);
-const dashboardBlue = dashboardWaitingBlue;
-const dashboardInk = dashboardNavy;
+const dashboardInk = dashboardText;
 
 String subscriptionCurrencyCode(String? countryCode) {
   final country = countryCode?.trim().toUpperCase();
@@ -406,9 +417,19 @@ Color ticketStatusColor(String status) => switch (status.toLowerCase()) {
   'waiting' => dashboardWaitingAmber,
   'washing' => dashboardWashingPurple,
   'ready' || 'at_wash' || 'delivered' => dashboardReadyGreen,
-  'picking_up' || 'returning' => dashboardBlue,
+  'picking_up' || 'returning' => dashboardWaitingBlue,
   'cancelled' => dashboardDebtRed,
   _ => dashboardNavy,
+};
+
+/// Lighter counterparts are for text/borders on dark panels, not for the
+/// colored status-card backgrounds (which retain their white text contrast).
+Color ticketStatusForeground(String status) => switch (status.toLowerCase()) {
+  'waiting' => const Color(0xFFFDBA74),
+  'washing' || 'booked' || 'picking_up' || 'returning' => dashboardBlue,
+  'ready' || 'at_wash' || 'delivered' => dashboardSuccess,
+  'cancelled' => dashboardDanger,
+  _ => dashboardText,
 };
 
 class WashDoodleBackground extends StatelessWidget {
@@ -417,8 +438,15 @@ class WashDoodleBackground extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-    painter: const _WashDoodlePainter(),
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: const BoxDecoration(
+      gradient: RadialGradient(
+        center: Alignment.topRight,
+        radius: 1.3,
+        colors: [dashboardGlow, dashboardSand],
+        stops: [0, .9],
+      ),
+    ),
     child: SizedBox.expand(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -426,67 +454,6 @@ class WashDoodleBackground extends StatelessWidget {
       ),
     ),
   );
-}
-
-class _WashDoodlePainter extends CustomPainter {
-  const _WashDoodlePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = dashboardSand);
-    final navyLine = Paint()
-      ..color = const Color(0x1B102A43)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    final goldLine = Paint()
-      ..color = const Color(0x1FF2B84B)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    for (var index = 0, y = 24.0; y < size.height; index++, y += 92) {
-      _drawEdgeDoodles(canvas, 0, y, index, navyLine, goldLine);
-      _drawEdgeDoodles(
-        canvas,
-        size.width - 7,
-        y + 38,
-        index + 1,
-        goldLine,
-        navyLine,
-      );
-    }
-  }
-
-  void _drawEdgeDoodles(
-    Canvas canvas,
-    double x,
-    double y,
-    int index,
-    Paint first,
-    Paint second,
-  ) {
-    canvas.drawCircle(Offset(x + 3, y + 3), 2, first);
-    canvas.drawCircle(Offset(x + 6, y + 8), 1.3, second);
-    final drop = Path()
-      ..moveTo(x + 3.5, y + 14)
-      ..quadraticBezierTo(x + 0.5, y + 18, x + 3.5, y + 20)
-      ..quadraticBezierTo(x + 6.5, y + 18, x + 3.5, y + 14);
-    canvas.drawPath(drop, first);
-
-    final carY = y + 27;
-    final car = Path()
-      ..moveTo(x + 0.5, carY + 4)
-      ..lineTo(x + 1, carY + 1.8)
-      ..lineTo(x + 2.5, carY + 0.5)
-      ..lineTo(x + 5, carY + 0.5)
-      ..lineTo(x + 6.5, carY + 2)
-      ..lineTo(x + 7, carY + 4)
-      ..close();
-    canvas.drawPath(car, index.isEven ? second : first);
-    canvas.drawCircle(Offset(x + 2, carY + 4), .8, first);
-    canvas.drawCircle(Offset(x + 5.5, carY + 4), .8, first);
-  }
-
-  @override
-  bool shouldRepaint(_WashDoodlePainter oldDelegate) => false;
 }
 
 double asDouble(Object? value) {
@@ -791,7 +758,7 @@ class WashLogo extends StatelessWidget {
       child: Container(
         width: size,
         height: size,
-        color: const Color(0xFFEAF1FF),
+        color: dashboardPanelRaised,
         alignment: Alignment.center,
         child: imageUrl.isEmpty
             ? Icon(

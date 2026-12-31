@@ -289,7 +289,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                               ) ??
                                               99) <=
                                           3
-                                      ? dashboardDebtRed
+                                      ? dashboardDanger
                                       : dashboardMuted,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -302,7 +302,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                               Text(
                                 context.l10n.text('trial_expiry_missing'),
                                 style: const TextStyle(
-                                  color: dashboardDebtRed,
+                                  color: dashboardDanger,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
