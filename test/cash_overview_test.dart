@@ -37,7 +37,7 @@ void main() {
     await tester.pumpAndSettle();
     final close = find.text(l10n.text('close_day'));
     expect(close.hitTestable(), findsOneWidget);
-    await tester.tap(find.text(l10n.text('unpaid_debts')));
+    await tester.tap(find.byKey(const ui.ValueKey('cash-tab-2')));
     await tester.pumpAndSettle();
     expect(close.hitTestable(), findsOneWidget);
     await tester.tap(close);

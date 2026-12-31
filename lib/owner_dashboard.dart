@@ -3397,6 +3397,7 @@ class _CashReportsTabState extends State<CashReportsTab> {
   ]);
 
   Widget _cashTab(String title, IconData icon, int index) => Expanded(child: InkWell(
+    key: ValueKey('cash-tab-$index'),
     onTap: () => setState(() => _tab = index),
     child: Container(
       padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),

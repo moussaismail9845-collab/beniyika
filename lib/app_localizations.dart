@@ -170,7 +170,7 @@ class AppLocalizations {
       'customer_name_short_required': 'الاسم *',
       'settings': 'الإعدادات',
       'account_settings': 'إعدادات الحساب',
-      'business_settings': 'إعدادات المغسلة',
+      'business_settings': 'إعدادات العمل',
       'staff_permission_can_delete': 'يمكنه الحذف',
       'staff_permission_can_discount': 'يمكنه منح خصم',
       'staff_permission_can_view_cash': 'يمكنه الاطلاع على الصندوق',
