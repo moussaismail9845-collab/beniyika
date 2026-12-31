@@ -90,15 +90,20 @@ class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
               borderRadius: BorderRadius.circular(12),
             ),
             constraints: const BoxConstraints(maxHeight: 200),
-            child: ListView.builder(
-              primary: false,
-              padding: EdgeInsets.zero,
-              shrinkWrap: true,
-              itemCount: choices.length,
-              itemBuilder: (context, index) => ListTile(
-                dense: true,
-                title: Text(choices[index]),
-                onTap: () => _select(choices[index]),
+            child: Material(
+              type: MaterialType.transparency,
+              borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: ListView.builder(
+                primary: false,
+                padding: EdgeInsets.zero,
+                shrinkWrap: true,
+                itemCount: choices.length,
+                itemBuilder: (context, index) => ListTile(
+                  dense: true,
+                  title: Text(choices[index]),
+                  onTap: () => _select(choices[index]),
+                ),
               ),
             ),
           ),
