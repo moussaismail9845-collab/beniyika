@@ -7,7 +7,6 @@ import 'package:beniyika/dashboard_common.dart';
 import 'package:beniyika/main.dart';
 import 'package:beniyika/workflow_widgets.dart';
 import 'package:beniyika/customer_dashboard.dart' show BookAppointmentPage;
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:material_ui/material_ui.dart' as flutter;
 import 'package:beniyika/owner_dashboard.dart'
     show CashReportSummary, WashNameBanner;
@@ -197,14 +196,14 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         key:flutter.ValueKey(locale),
         locale:locale,
-        localizationsDelegates:const [AppLocalizations.delegate,...GlobalMaterialLocalizations.delegates],
+        localizationsDelegates:const [AppLocalizations.delegate,...flutter.GlobalMaterialLocalizations.delegates],
         supportedLocales:AppLocalizations.supportedLocales,
         home:BookAppointmentPage(
           wash:const {'name':'Test wash'},
           services:const [{'name':'Standard wash','price':100,'price_sedan':100,'price_suv':130}],
           user:user,
           recentTickets:const [{'plate_number':'27 AB 123','car_info':'Toyota Corolla','car_size':'sedan'}],
-          onSubmit:(_,__) async => 'test-token',
+          onSubmit:(draft, requestId) async => 'test-token',
         ),
       ));
       await tester.pumpAndSettle();
