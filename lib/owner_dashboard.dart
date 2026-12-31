@@ -215,7 +215,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   Future<void> _refreshWash() async {
-    setState(() => _washFuture = _loadWash());
+    setState(() { _washFuture = _loadWash(); });
   }
 
   Future<void> _pollSubscription() async {
