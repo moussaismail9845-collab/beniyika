@@ -314,7 +314,7 @@ void main() {
     await tester.tap(resolve);
     await tester.pumpAndSettle();
     expect(fixture.complaintUpdates.single['status'], 'resolved');
-    debugPrint('AUDIT_COMPLAINT mock PATCH resolved; resolved indicator count=find.text(l10n.text('resolved')).evaluate().length');
+    debugPrint('AUDIT_COMPLAINT mock PATCH resolved; resolved indicator count=${find.text(l10n.text('resolved')).evaluate().length}');
     expect(find.text(l10n.text('resolved')), findsOneWidget);
     await _shutdown(tester, fixture);
   }, timeout: const Timeout(Duration(minutes: 2)));
