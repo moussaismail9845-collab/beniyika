@@ -20,6 +20,22 @@ class AdminDashboard extends StatefulWidget {
 class _AdminDashboardState extends State<AdminDashboard> {
   late Future<_AdminData> _data = _loadData();
   bool _showComplaints = false;
+  String _search = '';
+  String _filter = 'all';
+  final Set<String> _saving = {};
+
+  List<Map<String, dynamic>> _filteredWashes(List<Map<String, dynamic>> washes) {
+    final query = vehicleSearchKey(_search);
+    return washes.where((wash) {
+      final status = wash['subscription_status']?.toString();
+      final days = subscriptionDaysRemaining(wash['trial_ends_at']);
+      final filterMatches = _filter == 'all' ||
+          (_filter == 'trial_expiring' ? status == 'trial' && days != null && days >= 0 && days <= 3 : status == _filter);
+      return filterMatches && (query.isEmpty ||
+          ['name','city','phone','address'].any((key) => vehicleSearchKey(wash[key]?.toString() ?? '').contains(query)));
+    }).toList();
+  }
+
 
   Future<_AdminData> _loadData() async {
     final results = await Future.wait([
@@ -128,8 +144,30 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 const SizedBox(height: 12),
                 if (_showComplaints)
                   _complaintList(data.complaints)
-                else
-                  _washList(data.washes),
+                else ...[
+                  TextField(
+                    onChanged: (value) => setState(() => _search = value),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search),
+                      hintText: context.l10n.text('search_admin_washes'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final status in const ['all','active','trial','trial_expiring','expired'])
+                        ChoiceChip(
+                          label: Text(context.l10n.text(status == 'all' ? 'filter_all' : status)),
+                          selected: _filter == status,
+                          onSelected: (_) => setState(() => _filter = status),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _washList(_filteredWashes(data.washes)),
+                ],
               ],
             ),
           );
@@ -139,10 +177,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
   );
 
   Widget _stat(String label, int count) => SizedBox(
-    width: 170,
+    width: 148,
     child: Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -248,7 +286,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         message: context.l10n.text('activation'),
                         child: Switch(
                           value: wash['is_open'] == true,
-                          onChanged: (value) =>
+                          onChanged: _saving.contains(wash['id'].toString()) ? null : (value) =>
                               _setWash(wash, {'is_open': value}),
                         ),
                       ),
@@ -276,7 +314,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                             child: Text(context.l10n.text('expired')),
                           ),
                         ],
-                        onChanged: (value) {
+                        onChanged: _saving.contains(wash['id'].toString()) ? null : (value) {
                           if (value != null) {
                             _setWash(wash, subscriptionChangesForStatus(value));
                           }
@@ -299,7 +337,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                             child: Text(context.l10n.text('annual')),
                           ),
                         ],
-                        onChanged: (value) {
+                        onChanged: _saving.contains(wash['id'].toString()) ? null : (value) {
                           if (value != null) {
                             _setWash(wash, {'subscription_plan': value});
                           }
@@ -366,18 +404,25 @@ class _AdminDashboardState extends State<AdminDashboard> {
     Map<String, dynamic> wash,
     Map<String, dynamic> changes,
   ) async {
-    final ok = await guardWashUpdate(
-      () => widget.client
-          .from('washes')
-          .update(changes)
-          .eq('id', wash['id'])
-          .select('id')
-          .single(),
-      onError: (error) {
-        if (mounted) _showError(error);
-      },
-    );
-    if (ok && mounted) await _refresh();
+    final id = wash['id'].toString();
+    if (!_saving.add(id)) return;
+    setState(() {});
+    try {
+      final ok = await guardWashUpdate(
+        () => widget.client.from('washes').update(changes)
+            .eq('id', wash['id']).select('id').single(),
+        onError: (error) { if (mounted) _showError(error); },
+      );
+      if (ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.text('saved_successfully'))),
+        );
+        await _refresh();
+      }
+    } finally {
+      _saving.remove(id);
+      if (mounted) setState(() {});
+    }
   }
 
   Future<void> _resolveComplaint(Map<String, dynamic> complaint) async {

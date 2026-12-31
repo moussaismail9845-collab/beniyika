@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -7,10 +9,11 @@ import 'app_localizations.dart';
 const dashboardNavy = Color(0xFF102A43);
 const dashboardGold = Color(0xFFF2B84B);
 const dashboardGoldText = Color(0xFF795400);
-const dashboardSand = Color(0xFFF5EFE3);
+const dashboardSand = Color(0xFFF5F7FA);
 const dashboardGreen = Color(0xFF176534);
 const dashboardWaitingBlue = Color(0xFF1D4F91);
-const dashboardWashingPurple = Color(0xFF5B2C83);
+const dashboardWashingPurple = Color(0xFF1D4ED8);
+const dashboardWaitingAmber = Color(0xFF9A4A0A);
 const dashboardReadyGreen = Color(0xFF176534);
 const dashboardDebtRed = Color(0xFFA61B1B);
 const dashboardMuted = Color(0xFF475569);
@@ -300,41 +303,107 @@ Iterable<String> carBrandOptions(String input) {
   );
 }
 
-const _carModelsByBrand = <String, List<String>>{
-  'Audi': ['A3', 'A4', 'A6', 'Q3', 'Q5', 'Q7'],
-  'BMW': ['1 Series', '3 Series', '5 Series', 'X1', 'X3', 'X5'],
-  'Ford': ['Focus', 'Fiesta', 'Kuga', 'Mondeo', 'Ranger'],
-  'Honda': ['Civic', 'Accord', 'CR-V', 'HR-V'],
-  'Hyundai': ['i20', 'i30', 'Tucson', 'Santa Fe'],
-  'Kia': ['Ceed', 'Sportage', 'Sorento', 'Rio'],
-  'Mercedes-Benz': ['A-Class', 'C-Class', 'E-Class', 'GLA', 'GLC'],
-  'Nissan': ['Qashqai', 'Juke', 'X-Trail', 'Micra'],
-  'Renault': ['Clio', 'Megane', 'Captur', 'Austral'],
-  'Toyota': ['Corolla', 'Yaris', 'Camry', 'RAV4', 'Hilux'],
-  'Volkswagen': ['Golf', 'Polo', 'Passat', 'Tiguan', 'T-Roc'],
+// Compact offline catalog. Names remain editable for uncommon and newer models.
+const carModelsByBrand = <String, List<String>>{
+  'Alfa Romeo': ['Giulia', 'Giulietta', 'Stelvio', 'Tonale'],
+  'Audi': ['A1', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'Q2', 'Q3', 'Q5', 'Q7', 'Q8'],
+  'BMW': ['1 Series', '2 Series', '3 Series', '4 Series', '5 Series', '7 Series', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'i4', 'iX'],
+  'BYD': ['Atto 3', 'Dolphin', 'Han', 'Seal', 'Seal U', 'Tang'],
+  'Chery': ['Omoda 5', 'Tiggo 4', 'Tiggo 7', 'Tiggo 8'],
+  'Chevrolet': ['Aveo', 'Cruze', 'Captiva', 'Malibu', 'Spark', 'Silverado'],
+  'Citroën': ['C3', 'C4', 'C5 Aircross', 'Berlingo', 'C-Elysée'],
+  'Dacia': ['Duster', 'Jogger', 'Logan', 'Sandero', 'Spring'],
+  'Fiat': ['500', 'Doblo', 'Egea', 'Fiorino', 'Linea', 'Panda', 'Punto', 'Tipo'],
+  'Ford': ['Focus', 'Fiesta', 'Kuga', 'Mondeo', 'Puma', 'Ranger', 'Transit', 'Tourneo'],
+  'Honda': ['Civic', 'Accord', 'CR-V', 'HR-V', 'Jazz', 'City'],
+  'Hyundai': ['Accent', 'i10', 'i20', 'i30', 'Elantra', 'Kona', 'Tucson', 'Santa Fe', 'Bayon', 'Ioniq 5'],
+  'Isuzu': ['D-Max', 'MU-X'],
+  'Jeep': ['Avenger', 'Compass', 'Renegade', 'Wrangler', 'Grand Cherokee'],
+  'Kia': ['Ceed', 'Cerato', 'Sportage', 'Sorento', 'Rio', 'Picanto', 'Stonic', 'EV6', 'Niro'],
+  'Land Rover': ['Defender', 'Discovery', 'Range Rover', 'Range Rover Evoque', 'Range Rover Sport'],
+  'Lexus': ['ES', 'IS', 'NX', 'RX', 'UX'],
+  'Mazda': ['2', '3', '6', 'CX-3', 'CX-5', 'CX-30', 'BT-50'],
+  'Mercedes-Benz': ['A-Class', 'B-Class', 'C-Class', 'E-Class', 'S-Class', 'CLA', 'GLA', 'GLB', 'GLC', 'GLE', 'Vito', 'Sprinter'],
+  'MG': ['3', '4', 'ZS', 'HS', 'Marvel R'],
+  'MINI': ['Cooper', 'Countryman', 'Clubman'],
+  'Mitsubishi': ['ASX', 'Colt', 'L200', 'Outlander', 'Pajero', 'Space Star'],
+  'Nissan': ['Qashqai', 'Juke', 'X-Trail', 'Micra', 'Navara', 'Leaf', 'Ariya', 'Sunny'],
+  'Opel': ['Astra', 'Corsa', 'Crossland', 'Grandland', 'Insignia', 'Mokka', 'Combo'],
+  'Peugeot': ['208', '308', '301', '508', '2008', '3008', '5008', 'Partner', 'Rifter'],
+  'Porsche': ['911', 'Cayenne', 'Macan', 'Panamera', 'Taycan'],
+  'Renault': ['Clio', 'Megane', 'Captur', 'Austral', 'Fluence', 'Symbol', 'Taliant', 'Kangoo', 'Scenic', 'Kadjar'],
+  'SEAT': ['Arona', 'Ateca', 'Ibiza', 'Leon', 'Tarraco'],
+  'Škoda': ['Fabia', 'Kamiq', 'Karoq', 'Kodiaq', 'Octavia', 'Scala', 'Superb'],
+  'Subaru': ['Forester', 'Impreza', 'Outback', 'XV', 'Crosstrek'],
+  'Suzuki': ['Swift', 'Vitara', 'S-Cross', 'Jimny'],
+  'Tesla': ['Model 3', 'Model Y', 'Model S', 'Model X', 'Cybertruck'],
+  'Togg': ['T10X', 'T10F'],
+  'Tofaş': ['Doğan', 'Kartal', 'Şahin'],
+  'Toyota': ['Corolla', 'Yaris', 'Camry', 'RAV4', 'Hilux', 'C-HR', 'Proace', 'Land Cruiser', 'Auris', 'Yaris Cross'],
+  'Volkswagen': ['Golf', 'Polo', 'Passat', 'Tiguan', 'T-Roc', 'T-Cross', 'Caddy', 'Transporter', 'Amarok', 'ID.4', 'Touran', 'Jetta'],
+  'Volvo': ['S60', 'S90', 'V40', 'V60', 'XC40', 'XC60', 'XC90', 'EX30'],
 };
 
+String vehicleSearchKey(String value) => value.toLowerCase()
+    .replaceAll('ı', 'i').replaceAll('i̇', 'i')
+    .replaceAll('ş', 's').replaceAll('ç', 'c')
+    .replaceAll('ğ', 'g').replaceAll('ü', 'u')
+    .replaceAll('ö', 'o').replaceAll('š', 's')
+    .replaceAll('ë', 'e').replaceAll('é', 'e')
+    .replaceAll(RegExp(r'[^a-z0-9\u0600-\u06ff]'), '');
+
 Iterable<String> carBrandModelOptions(String input) {
-  final query = input.trim().toLowerCase();
+  final query = vehicleSearchKey(input.trim());
   if (query.isEmpty) return const <String>[];
-  final separator = query.indexOf(' ');
-  if (separator > 0) {
-    final brandQuery = query.substring(0, separator);
-    final modelQuery = query.substring(separator + 1).trim();
-    final entry = _carModelsByBrand.entries.where(
-      (entry) => entry.key.toLowerCase().startsWith(brandQuery),
-    );
-    return entry.expand(
-      (entry) => entry.value
-          .where((model) => model.toLowerCase().contains(modelQuery))
-          .map((model) => '${entry.key} $model'),
-    );
+  final brands = {...carBrandSuggestions, ...carModelsByBrand.keys};
+  final exact = brands.where((brand) => vehicleSearchKey(brand) == query).firstOrNull;
+  if (exact != null) {
+    return (carModelsByBrand[exact] ?? const <String>[])
+        .map((model) => '$exact $model');
   }
-  return carBrandOptions(input);
+  final matches = <String>[
+    for (final brand in brands)
+      if (vehicleSearchKey(brand).startsWith(query)) brand,
+    for (final entry in carModelsByBrand.entries)
+      for (final model in entry.value)
+        if (vehicleSearchKey('${entry.key} $model').startsWith(query))
+          '${entry.key} $model',
+  ];
+  return matches.take(24);
+}
+
+/// Infer only well-known vehicle shapes; the user can always correct the size.
+String? suggestedCarSize(String info) {
+  final key = vehicleSearchKey(info);
+  const pickups = ['Ford Ranger','Toyota Hilux','Nissan Navara','Mitsubishi L200','Isuzu D-Max','Volkswagen Amarok','Mazda BT-50','Chevrolet Silverado','Tesla Cybertruck'];
+  const suvs = ['Audi Q','BMW X','BMW iX','Toyota RAV4','Toyota C-HR','Toyota Land Cruiser','Toyota Yaris Cross','Hyundai Tucson','Hyundai Santa Fe','Hyundai Kona','Hyundai Bayon','Kia Sportage','Kia Sorento','Kia Stonic','Nissan Qashqai','Nissan Juke','Nissan X-Trail','Dacia Duster','Togg T10X','Volkswagen Tiguan','Volkswagen T-Roc','Volkswagen T-Cross','Ford Kuga','Ford Puma','Honda CR-V','Honda HR-V','Renault Captur','Renault Austral','Renault Kadjar','Peugeot 2008','Peugeot 3008','Peugeot 5008','Volvo XC','Chery Tiggo','Chery Omoda','Land Rover','Jeep','Mercedes-Benz GLA','Mercedes-Benz GLB','Mercedes-Benz GLC','Mercedes-Benz GLE','Tesla Model Y','Tesla Model X','Škoda Kodiaq','Škoda Karoq','Škoda Kamiq','Opel Mokka','Opel Grandland','Opel Crossland','Porsche Cayenne','Porsche Macan','Suzuki Vitara','Suzuki Jimny','MG ZS','MG HS'];
+  if (pickups.any((model) => key == vehicleSearchKey(model))) return 'pickup';
+  if (suvs.any((model) => key.startsWith(vehicleSearchKey(model)))) return 'suv';
+  const small = ['Toyota Corolla','Toyota Yaris','Toyota Camry','Renault Clio','Renault Megane','Renault Fluence','Renault Symbol','Renault Taliant','Fiat Egea','Fiat Tipo','Fiat Linea','Fiat 500','Ford Focus','Ford Fiesta','Volkswagen Golf','Volkswagen Polo','Volkswagen Passat','Honda Civic','Honda City','Honda Accord','Hyundai i10','Hyundai i20','Hyundai i30','Hyundai Accent','Hyundai Elantra','Opel Astra','Opel Corsa','Peugeot 208','Peugeot 308','Tesla Model 3','Togg T10F'];
+  if (small.any((model) => key == vehicleSearchKey(model))) return 'sedan';
+  return null;
+}
+
+bool matchesVehicleSearch(Map<String, dynamic> ticket, String input) {
+  final query = vehicleSearchKey(input);
+  if (query.isEmpty) return true;
+  return ['plate_number','car_info','customer_name','customer_phone','service_name']
+      .any((field) => vehicleSearchKey(ticket[field]?.toString() ?? '').contains(query));
+}
+
+/// Use the existing database unique request ID for retryable insert operations.
+String newClientRequestId() {
+  final random = Random.secure();
+  final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
 }
 
 Color ticketStatusColor(String status) => switch (status.toLowerCase()) {
-  'booked' || 'waiting' => dashboardWaitingBlue,
+  'booked' => dashboardWaitingBlue,
+  'waiting' => dashboardWaitingAmber,
   'washing' => dashboardWashingPurple,
   'ready' || 'at_wash' || 'delivered' => dashboardReadyGreen,
   'picking_up' || 'returning' => dashboardBlue,

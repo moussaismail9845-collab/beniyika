@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_language.dart';
 import 'app_localizations.dart';
 import 'dashboard_common.dart';
+import 'workflow_widgets.dart';
 
 const _initialQueryTimeout = Duration(seconds: 20);
 const _locationCallTimeout = Duration(seconds: 15);
@@ -53,13 +54,18 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   int _washRequestId = 0;
   bool _hasMoreWashes = false;
   bool _loadingWashes = false;
+  bool _booking = false;
+  bool _refreshingTickets = false;
 
   @override
   void initState() {
     super.initState();
     _load();
-    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) setState(() {});
+    _clock = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) {
+        setState(() {});
+        unawaited(_refreshTickets());
+      }
     });
   }
 
@@ -120,6 +126,33 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       }
     }
     unawaited(_detectLocation());
+  }
+
+  Future<void> _refreshTickets() async {
+    if (_refreshingTickets || _loading) return;
+    _refreshingTickets = true;
+    try {
+      final rows = await widget.client.from('wash_tickets').select()
+          .eq('customer_id', widget.user.id)
+          .order('created_at', ascending: false)
+          .limit(500).timeout(_initialQueryTimeout);
+      if (!mounted || _loading) return;
+      final next = rows.cast<Map<String, dynamic>>();
+      final oldStatuses = {for (final ticket in _tickets) ticket['id']: ticket['status']};
+      final ready = next.any((ticket) => ticket['status'] == 'ready' &&
+          oldStatuses.containsKey(ticket['id']) && oldStatuses[ticket['id']] != 'ready');
+      setState(() => _tickets = next);
+      if (ready) {
+        unawaited(HapticFeedback.lightImpact());
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.text('ready'))),
+        );
+      }
+    } catch (_) {
+      // Keep the last known tickets when connectivity is interrupted.
+    } finally {
+      _refreshingTickets = false;
+    }
   }
 
   Future<_WashPage> _fetchWashPage(int page) async {
@@ -412,31 +445,56 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   }
 
   Future<void> _book(Map<String, dynamic> wash) async {
+    if (_booking) return;
+    setState(() => _booking = true);
     try {
       final services = await widget.client
           .from('wash_services')
           .select()
-          .eq('wash_id', wash['id']);
+          .eq('wash_id', wash['id'])
+          .timeout(_initialQueryTimeout);
       if (!mounted) return;
-      final result = await showDialog<_AppointmentDraft>(
-        context: context,
-        builder: (context) =>
-            _BookAppointmentDialog(
-              wash: wash,
-              services: services,
-              user: widget.user,
-            ),
+      final token = await Navigator.of(context).push<String>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (context) => BookAppointmentPage(
+            wash: wash,
+            services: services,
+            user: widget.user,
+            recentTickets: _tickets,
+            onSubmit: (draft, requestId) => _submitBooking(wash, draft, requestId),
+          ),
+        ),
       );
-      if (result == null) return;
+      if (token == null || !mounted) return;
+      unawaited(HapticFeedback.lightImpact());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.text('appointment_booked'))),
+      );
+      if (token.isNotEmpty) await _showTrackingLink(token);
+      if (mounted) await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _booking = false);
+    }
+  }
+
+  Future<String> _submitBooking(Map<String, dynamic> wash, AppointmentDraft result, String requestId) async {
+    try {
       final insertedTicket = await widget.client.from('wash_tickets').insert({
+        'client_request_id': requestId,
         'wash_id': wash['id'],
         'customer_id': widget.user.id,
         'customer_name': result.customerName,
         'customer_phone': result.customerPhone,
         'plate_number': result.plate.toUpperCase(),
         'car_info': result.carInfo.isEmpty ? null : result.carInfo,
-        if (result.pickupAddress != null)
-          'pickup_address': result.pickupAddress,
+        if (result.pickupAddress != null) 'pickup_address': result.pickupAddress,
         'car_size': result.carSize,
         'service_name': result.serviceName,
         'service_names': result.serviceNames,
@@ -449,20 +507,17 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         if (result.pickupLng != null) 'pickup_lng': result.pickupLng,
         if (result.pickupEndTime != null)
           'pickup_end_time': result.pickupEndTime!.toUtc().toIso8601String(),
-      }).select('track_token').single();
-      if (mounted) {
-        final token = insertedTicket['track_token']?.toString() ?? '';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.text('appointment_booked'))),
-        );
-        if (token.isNotEmpty) await _showTrackingLink(token);
-        if (mounted) await _load();
-      }
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
-      }
+      }).select('track_token').single().timeout(_initialQueryTimeout);
+      return insertedTicket['track_token']?.toString() ?? '';
+    } catch (_) {
+      // Unique client_request_id makes a retry safe even if the server saved
+      // the booking but the network response was lost.
+      final existing = await widget.client.from('wash_tickets')
+          .select('track_token').eq('customer_id', widget.user.id)
+          .eq('wash_id', wash['id']).eq('client_request_id', requestId)
+          .maybeSingle().timeout(_initialQueryTimeout);
+      if (existing != null) return existing['track_token']?.toString() ?? '';
+      rethrow;
     }
   }
 
@@ -688,10 +743,13 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             const SizedBox(height: 8),
             Text(
               '${ticketServiceLabel(ticket).isEmpty ? context.l10n.text('wash') : ticketServiceLabel(ticket)} · '
-              '${money(ticket['price'])} · '
-              '${completed ? context.l10n.text('completed') : context.l10n.text('stage_duration').replaceAll('{duration}', elapsedLabel(ticket['started_at'] ?? ticket['created_at'], minuteUnit: context.l10n.text('minutes_short')))}',
+              '${money(ticket['price'])}',
               style: const TextStyle(color: Colors.white),
             ),
+            const SizedBox(height: 8),
+            TicketStageTimeline(ticket: ticket, foreground: Colors.white),
+            if (status == 'booked')
+              Text(shortDate(ticket['scheduled_time']), style: const TextStyle(color: Colors.white)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -863,8 +921,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                   icon: const Icon(Icons.directions_outlined),
                 ),
                 FilledButton.icon(
-                  onPressed: wash['is_open'] == true ? () => _book(wash) : null,
-                  icon: const Icon(Icons.event_available),
+                  onPressed: wash['is_open'] == true && !_booking ? () => _book(wash) : null,
+                  icon: _booking ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.event_available),
                   label: Text(context.l10n.text('book')),
                 ),
               ],
@@ -894,17 +952,20 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               child: Center(child: Text(context.l10n.text('history_empty'))),
             ),
           for (final ticket in history)
-            ListTile(
+            ExpansionTile(
               leading: const Icon(Icons.directions_car_outlined),
-              title: Text(
-                '${ticket['plate_number'] ?? '—'} · '
-                '${ticketServiceLabel(ticket)}',
-              ),
+              title: Text('${ticket['plate_number'] ?? '—'} · ${ticketServiceLabel(ticket)}'),
               subtitle: Text(
                 '${shortDate(ticket['completed_at'] ?? ticket['created_at'])}'
-                ' · ${paymentMethodLabel(context.l10n, ticket['payment_method'])}',
+                ' · ${paymentMethodLabel(context.l10n, ticket['payment_method'])}'
+                ' · ${money(ticket['price'])}',
               ),
-              trailing: Text(money(ticket['price'])),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: TicketStageTimeline(ticket: ticket),
+                ),
+              ],
             ),
         ],
       ),
@@ -991,8 +1052,8 @@ class _ReviewDialogState extends State<_ReviewDialog> {
   );
 }
 
-class _AppointmentDraft {
-  const _AppointmentDraft({
+class AppointmentDraft {
+  const AppointmentDraft({
     required this.plate,
     required this.customerName,
     required this.customerPhone,
@@ -1025,22 +1086,27 @@ class _AppointmentDraft {
   final String notes;
 }
 
-class _BookAppointmentDialog extends StatefulWidget {
-  const _BookAppointmentDialog({
+class BookAppointmentPage extends StatefulWidget {
+  const BookAppointmentPage({
+    super.key,
     required this.wash,
     required this.services,
     required this.user,
+    required this.recentTickets,
+    required this.onSubmit,
   });
 
   final Map<String, dynamic> wash;
   final List<Map<String, dynamic>> services;
   final User user;
+  final List<Map<String, dynamic>> recentTickets;
+  final Future<String> Function(AppointmentDraft, String) onSubmit;
 
   @override
-  State<_BookAppointmentDialog> createState() => _BookAppointmentDialogState();
+  State<BookAppointmentPage> createState() => _BookAppointmentPageState();
 }
 
-class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
+class _BookAppointmentPageState extends State<BookAppointmentPage> {
   final _plate = TextEditingController();
   final _customerName = TextEditingController();
   final _customerPhone = TextEditingController();
@@ -1055,6 +1121,88 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
   double? _pickupLng;
   double _price = 0;
   bool _pickupRequested = false;
+  bool _saving = false;
+  bool _suggestedSize = false;
+  final _requestId = newClientRequestId();
+
+  List<Map<String, dynamic>> get _recentVehicles {
+    final seen = <String>{};
+    return widget.recentTickets.where((row) {
+      final plate = row['plate_number']?.toString().trim() ?? '';
+      return plate.isNotEmpty && seen.add(vehicleSearchKey(plate));
+    }).take(5).toList();
+  }
+
+  void _selectRecent(Map<String, dynamic> row) {
+    _plate.text = row['plate_number']?.toString() ?? '';
+    _brandModel.text = row['car_info']?.toString() ?? '';
+    final size = row['car_size']?.toString();
+    setState(() {
+      _size = const ['sedan','suv','pickup'].contains(size) ? size : suggestedCarSize(_brandModel.text);
+      _suggestedSize = false;
+    });
+    _updatePrices();
+  }
+
+  void _matchRecentPlate(String value) {
+    final match = _recentVehicles.where((row) =>
+      vehicleSearchKey(row['plate_number']?.toString() ?? '') == vehicleSearchKey(value)).firstOrNull;
+    if (match != null && _brandModel.text.trim().isEmpty && _size == null) {
+      _selectRecent(match);
+    } else {
+      setState(() {});
+    }
+  }
+
+  void _suggestSize(String info) {
+    final guess = suggestedCarSize(info);
+    if (guess != null && (_size == null || _suggestedSize)) {
+      setState(() {
+        _size = guess;
+        _suggestedSize = true;
+      });
+      _updatePrices();
+    }
+  }
+
+  bool get _canSubmit =>
+      !_saving &&
+      _plate.text.trim().isNotEmpty &&
+      _size != null && _services.isNotEmpty &&
+      _customerName.text.trim().isNotEmpty &&
+      _scheduled != null && _scheduled!.isAfter(DateTime.now()) &&
+      (!_pickupRequested || (_pickupAddress.text.trim().isNotEmpty && _pickupEndTime != null));
+
+  Future<void> _submit() async {
+    if (!_canSubmit) return;
+    final draft = AppointmentDraft(
+      plate: _plate.text.trim().toUpperCase(),
+      customerName: _customerName.text.trim(),
+      customerPhone: _customerPhone.text.trim(),
+      carInfo: _brandModel.text.trim(),
+      pickupAddress: _pickupRequested ? _pickupAddress.text.trim() : null,
+      carSize: _size!,
+      serviceName: _services.first,
+      serviceNames: _services.toList(),
+      price: _displayedPrice,
+      scheduledTime: _scheduled!,
+      pickupLat: _pickupRequested ? _pickupLat : null,
+      pickupLng: _pickupRequested ? _pickupLng : null,
+      pickupEndTime: _pickupRequested ? _pickupEndTime : null,
+      notes: _notes.text.trim(),
+    );
+    setState(() => _saving = true);
+    try {
+      final token = await widget.onSubmit(draft, _requestId);
+      if (mounted) Navigator.pop(context, token);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   @override
   void initState() {
@@ -1201,63 +1349,56 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(
-      context.l10n
-          .text('book_at')
-          .replaceAll(
-            '{wash}',
-            widget.wash['name']?.toString() ?? context.l10n.text('wash'),
-          ),
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: Scaffold(
+    appBar: AppBar(
+      automaticallyImplyLeading: !_saving,
+      title: Text(context.l10n.text('book_at').replaceAll('{wash}',
+          widget.wash['name']?.toString() ?? context.l10n.text('wash'))),
     ),
-    content: SingleChildScrollView(
+    body: SafeArea(
       child: Column(
-        mainAxisSize: MainAxisSize.min,
         children: [
+          Expanded(
+            child: IgnorePointer(
+              ignoring: _saving,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+          if (_recentVehicles.isNotEmpty) ...[
+            Text(context.l10n.text('recent_vehicles'),
+                style: Theme.of(context).textTheme.titleSmall),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final row in _recentVehicles)
+                  ActionChip(
+                    avatar: const Icon(Icons.directions_car, size: 16),
+                    label: Text(row['plate_number'].toString()),
+                    onPressed: () => _selectRecent(row),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ],
           TextField(
             controller: _plate,
             textCapitalization: TextCapitalization.characters,
-            onChanged: (_) => setState(() {}),
+            onChanged: _matchRecentPlate,
             decoration: InputDecoration(
               labelText: context.l10n.text('plate_number'),
             ),
           ),
           const SizedBox(height: 10),
-          TextField(
-            controller: _customerName,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              labelText: context.l10n.text('customer_name_optional'),
-            ),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _customerPhone,
-            keyboardType: TextInputType.phone,
-            decoration: InputDecoration(
-              labelText: context.l10n.text('customer_phone_optional'),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Autocomplete<String>(
-            optionsBuilder: (value) => carBrandOptions(value.text),
-            onSelected: (value) => _brandModel.text = value,
-            fieldViewBuilder: (context, controller, focusNode, onSubmitted) =>
-                TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  decoration: InputDecoration(
-                    labelText: context.l10n.text('car_brand_model'),
-                  ),
-                  onChanged: (value) => _brandModel.text = value,
-                  onSubmitted: (_) => onSubmitted(),
-                ),
-          ),
+          VehicleIdentityField(controller: _brandModel, onSelected: _suggestSize),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
+            key: ValueKey(_size),
             initialValue: _size,
             decoration: InputDecoration(
               labelText: context.l10n.text('car_size'),
+              helperText: _suggestedSize ? context.l10n.text('size_suggested') : null,
             ),
             items: [
               DropdownMenuItem(
@@ -1274,7 +1415,10 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
               ),
             ],
             onChanged: (value) {
-              setState(() => _size = value);
+              setState(() {
+                _size = value;
+                _suggestedSize = false;
+              });
               _updatePrices();
             },
           ),
@@ -1288,14 +1432,15 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
               contentPadding: EdgeInsets.zero,
               value: _services.contains(service['name']?.toString()),
               title: Text(service['name']?.toString() ?? ''),
-              subtitle: asDouble(service['discount_percent']) > 0
-                  ? Text(
-                      context.l10n.text('discount_offer').replaceAll(
-                        '{percent}',
-                        percentageText(service['discount_percent']),
-                      ),
-                    )
-                  : null,
+              subtitle: Text(money(priceAfterDiscount(
+                switch (_size) {
+                  'sedan' => service['price_sedan'] ?? service['price'],
+                  'suv' => service['price_suv'] ?? service['price'],
+                  'pickup' => service['price_pickup'] ?? service['price'],
+                  _ => service['price'],
+                }, service['discount_percent'],
+              ))),
+              dense: true,
               onChanged: (selected) {
                 final name = service['name']?.toString();
                 if (name == null || name.isEmpty) return;
@@ -1309,6 +1454,13 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
                 _updatePrices();
               },
             ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _pickDateTime,
+            icon: const Icon(Icons.schedule),
+            label: Text(_scheduled == null
+                ? context.l10n.text('choose_appointment_time') : shortDate(_scheduled)),
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(context.l10n.text('request_pickup')),
@@ -1355,73 +1507,61 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
                     : '${context.l10n.text('pickup_window_end')}: ${shortDate(_pickupEndTime)}',
               ),
             ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              context.l10n
-                  .text('price_label')
-                  .replaceAll('{price}', money(_displayedPrice)),
-            ),
-          ),
+          const SizedBox(height: 12),
           TextField(
-            controller: _notes,
-            minLines: 2,
-            maxLines: 4,
+            controller: _customerName,
+            onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              labelText: context.l10n.text('notes_optional'),
+              labelText: context.l10n.text('customer_name_required'),
             ),
           ),
-          OutlinedButton.icon(
-            onPressed: _pickDateTime,
-            icon: const Icon(Icons.schedule),
-            label: Text(
-              _scheduled == null
-                  ? context.l10n.text('choose_appointment_time')
-                  : shortDate(_scheduled),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Text(context.l10n.text('additional_details')),
+            children: [
+              TextField(
+                controller: _customerPhone,
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(labelText: context.l10n.text('customer_phone_optional')),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _notes,
+                minLines: 1,
+                maxLines: 3,
+                decoration: InputDecoration(labelText: context.l10n.text('notes_optional')),
+              ),
+            ],
+          ),
+                ],
+              ),
+            ),
+          ),
+          Material(
+            elevation: 4,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(context.l10n.text('price_label').replaceAll('{price}', money(_displayedPrice)),
+                      style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: _canSubmit ? _submit : null,
+                    icon: _saving
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.event_available),
+                    label: Text(context.l10n.text(_saving ? 'booking_in_progress' : 'book')),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(context.l10n.text('cancel')),
-      ),
-      FilledButton(
-        onPressed:
-            _plate.text.trim().isEmpty ||
-                _size == null ||
-                _services.isEmpty ||
-                _customerName.text.trim().isEmpty ||
-                _scheduled == null ||
-                _pickupRequested && _pickupAddress.text.trim().isEmpty ||
-                _pickupRequested && _pickupEndTime == null
-            ? null
-            : () => Navigator.pop(
-                context,
-                _AppointmentDraft(
-                  plate: _plate.text.trim().toUpperCase(),
-                  customerName: _customerName.text.trim(),
-                  customerPhone: _customerPhone.text.trim(),
-                  carInfo: _brandModel.text.trim(),
-                  pickupAddress: _pickupRequested
-                      ? _pickupAddress.text.trim()
-                      : null,
-                  carSize: _size!,
-                  serviceName: _services.first,
-                  serviceNames: _services.toList(),
-                  price: _displayedPrice,
-                  scheduledTime: _scheduled!,
-                  pickupLat: _pickupRequested ? _pickupLat : null,
-                  pickupLng: _pickupRequested ? _pickupLng : null,
-                  pickupEndTime: _pickupRequested ? _pickupEndTime : null,
-                  notes: _notes.text.trim(),
-                ),
-              ),
-        child: Text(context.l10n.text('book')),
-      ),
-    ],
+    ),
   );
 }
 
@@ -1443,6 +1583,7 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
   late Future<Map<String, dynamic>?> _ticket = _load();
   Timer? _clock;
   final Map<String, Future<String?>> _washPhoneRequests = {};
+  bool _refreshing = false;
 
   Future<Map<String, dynamic>?> _load() async {
     final response = await widget.client
@@ -1487,13 +1628,19 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
   @override
   void initState() {
     super.initState();
-    _clock = Timer.periodic(const Duration(minutes: 1), (_) async {
+    _clock = Timer.periodic(const Duration(seconds: 15), (_) async {
+      if (_refreshing) return;
+      _refreshing = true;
       try {
         final fresh = await _load();
         if (mounted && fresh != null) {
           setState(() => _ticket = Future.value(fresh));
         }
-      } catch (_) {}
+      } catch (_) {
+        // Keep the last successful stage.
+      } finally {
+        _refreshing = false;
+      }
     });
   }
 
@@ -1539,11 +1686,6 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
 
   Widget _trackingCard(Map<String, dynamic> ticket) {
     final status = ticket['status']?.toString() ?? 'waiting';
-    final stageStarted = status == 'washing'
-        ? ticket['started_at']
-        : status == 'ready'
-        ? ticket['ready_at']
-        : ticket['created_at'];
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Card(
@@ -1577,11 +1719,8 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
                     ),
                 style: const TextStyle(color: Colors.white),
               ),
-              Text(
-                '${context.l10n.text('stage_time')}: '
-                '${elapsedLabel(stageStarted, minuteUnit: context.l10n.text('minutes_short'))}',
-                style: const TextStyle(color: Colors.white),
-              ),
+              const SizedBox(height: 12),
+              TicketStageTimeline(ticket: ticket, foreground: Colors.white),
               const SizedBox(height: 14),
               OutlinedButton.icon(
                 onPressed: () => _sendInquiry(ticket),
