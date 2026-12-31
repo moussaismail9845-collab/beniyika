@@ -25,7 +25,8 @@ class SubscriptionFixture {
   Future<http.Response> call(http.Request request) async {
     expect(request.url.host,'example.test');
     final name=request.url.path.split('/').last;
-    final body=request.body.isEmpty?<String,dynamic>{}:Map<String,dynamic>.from(jsonDecode(request.body) as Map);
+    final decoded=request.body.isEmpty?null:jsonDecode(request.body);
+    final body=decoded is Map?Map<String,dynamic>.from(decoded):<String,dynamic>{};
     calls.add({'rpc':name,...body});
     Object? result;
     switch(name){
@@ -136,7 +137,7 @@ void main(){
     const locale=ui.Locale('en');
     const l=AppLocalizations(locale);
     await mount(tester,f,locale,(c)=>AdminSubscriptionsPage(client:c));
-    expect(find.text('Sample wash'),findsOneWidget);
+    expect(find.text('Sample wash'),findsOneWidget,reason:'RPC calls: ${f.calls}; visible text: ${tester.widgetList<ui.Text>(find.byType(ui.Text)).map((w)=>w.data).toList()}');
     final confirm=find.widgetWithText(ui.FilledButton,l.text('sub_confirm_activation'));
     await tester.ensureVisible(confirm);
     await tester.tap(confirm);
