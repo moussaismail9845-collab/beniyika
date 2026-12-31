@@ -539,6 +539,27 @@ void main() {
     }
   });
 
+  test('owner dashboard RPC decodes only its explicit private columns', () {
+    expect(ownerWashDashboardRow([]), isNull);
+    final wash = ownerWashDashboardRow([
+      {'id': 'wash-id', 'name': 'Test wash', 'staff_perms': {'can_delete': false},
+       'custom_ready_msg': 'Private template', 'owner_pin': 'must not be retained'},
+    ])!;
+    expect(wash['id'], 'wash-id');
+    expect(wash['custom_ready_msg'], 'Private template');
+    expect(wash.containsKey('owner_pin'), isFalse);
+    expect(wash.containsKey('staff_pin'), isFalse);
+    expect(
+      ownerWashDashboardRow([{'id': 'a'}])!.keys.toSet(),
+      ownerWashSelectColumns.split(',').toSet(),
+    );
+    expect(() => ownerWashDashboardRow({'id': 'a'}), throwsStateError);
+    expect(
+      () => ownerWashDashboardRow([{'id': 'a'}, {'id': 'b'}]),
+      throwsStateError,
+    );
+  });
+
   test('subscription plan label accepts only monthly and annual', () {
     const l10n = AppLocalizations(Locale('en'));
     expect(subscriptionPlanLabel(l10n, 'active', 'monthly'), 'Monthly');

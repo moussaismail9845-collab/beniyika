@@ -124,25 +124,21 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
 
   Future<_WashPage> _fetchWashPage(int page) async {
     final search = _washSearchController.text.trim();
-    var query = widget.client.from('washes').select(customerWashSelectColumns);
-    if (!_showAllCities && _city?.trim().isNotEmpty == true) {
-      query = query.ilike('city', _city!);
-    }
-    if (search.isNotEmpty) {
-      query = query.ilike('name', '%$search%');
-    }
-    final now = DateTime.now().toUtc().toIso8601String();
-    query = query.or(
-      'and(subscription_status.neq.expired,subscription_status.neq.trial),'
-      'subscription_status.is.null,'
-      'and(subscription_status.eq.trial,trial_ends_at.gt.$now)',
-    );
-    final rows = await query
-        .order('name')
-        .order('id')
-        .range(page * _washPageSize, page * _washPageSize + _washPageSize)
+    final city = !_showAllCities && _city?.trim().isNotEmpty == true
+        ? _city
+        : null;
+    final rows = await widget.client
+        .rpc(
+          'get_marketplace_washes',
+          params: {
+            'p_city': city,
+            'p_search': search.isEmpty ? null : search,
+            'p_offset': page * _washPageSize,
+            'p_limit': _washPageSize + 1,
+          },
+        )
         .timeout(_initialQueryTimeout);
-    final washes = rows.cast<Map<String, dynamic>>();
+    final washes = (rows as List).cast<Map<String, dynamic>>();
     return _WashPage(
       washes.take(_washPageSize).toList(),
       washes.length > _washPageSize,
