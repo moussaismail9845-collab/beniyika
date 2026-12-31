@@ -11,6 +11,8 @@ import 'pwa_install.dart';
 import 'app_language.dart';
 import 'dashboard_common.dart';
 import 'workflow_widgets.dart';
+import 'owner_offline_queue.dart';
+import 'owner_offline_localizations.dart';
 
 const _initialRequestTimeout = Duration(seconds: 20);
 const _locationRequestTimeout = Duration(seconds: 15);
@@ -71,6 +73,11 @@ class OwnerDashboard extends StatefulWidget {
 class _OwnerDashboardState extends State<OwnerDashboard> {
   late Future<Map<String, dynamic>?> _washFuture;
   Timer? _clock;
+  Timer? _queueClock;
+  OwnerOfflineQueue? _offlineQueue;
+  String? _queueWashId;
+  List<Map<String, dynamic>>? _lastLiveTickets;
+  bool _ticketStreamFailed = false;
   int _tab = 0;
   List<Map<String, dynamic>>? _previousTickets;
   bool _hasPendingBookingAlert = false;
@@ -86,24 +93,105 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
     });
+    _queueClock = Timer.periodic(const Duration(seconds: 12), (_) {
+      final queue = _offlineQueue;
+      if (queue != null) {
+        if (_ticketStreamFailed && _queueWashId != null) {
+          _retryTickets(_queueWashId!);
+        }
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant OwnerDashboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.id != widget.user.id ||
+        oldWidget.client != widget.client ||
+        oldWidget.isStaff != widget.isStaff ||
+        oldWidget.staffWashId != widget.staffWashId) {
+      _disposeQueue();
+      _lastLiveTickets = null;
+      _ticketStreamFailed = false;
+      _ticketsStream = null;
+      _ticketsStreamWashId = null;
+      _previousTickets = null;
+      _tab = 0;
+      _washFuture = _loadWash();
+    }
+  }
+
+  void _disposeQueue() {
+    _offlineQueue?.dispose();
+    _offlineQueue = null;
+    _queueWashId = null;
+  }
+
+  void _queueUpdated() {
+    if (mounted) setState(() {});
+  }
+
+  void _enableQueue(Map<String, dynamic> wash) {
+    final ownerId = widget.user.id;
+    final washId = wash['id']?.toString();
+    // The private RPC must have freshly verified this account's ownership.
+    // No worker/customer dashboard and no metadata-only offline authorization.
+    if (widget.isStaff || washId == null || wash['owner_id'] != ownerId ||
+        widget.client.auth.currentUser?.id != ownerId) {
+      _disposeQueue();
+      return;
+    }
+    if (_offlineQueue != null && _queueWashId == washId) return;
+    _disposeQueue();
+    _queueWashId = washId;
+    final client = widget.client;
+    final queue = OwnerOfflineQueue(
+      store: PreferencesOwnerQueueStore(ownerId: ownerId, washId: washId),
+      remote: SupabaseOwnerQueueRemote(client: client, ownerId: ownerId, washId: washId),
+      isCurrent: () => mounted && !widget.isStaff &&
+          widget.user.id == ownerId && widget.client == client &&
+          client.auth.currentUser?.id == ownerId && _queueWashId == washId,
+      onSynced: () {
+        if (mounted && _queueWashId == washId) {
+          _retryTickets(washId);
+        }
+      },
+    );
+    _offlineQueue = queue;
+    queue.addListener(_queueUpdated);
+    queue.startAutoSync();
   }
 
   @override
   void dispose() {
     _clock?.cancel();
+    _queueClock?.cancel();
+    _disposeQueue();
     super.dispose();
   }
 
   Future<Map<String, dynamic>?> _loadWash() async {
+    final requestedUserId = widget.user.id;
+    final requestedClient = widget.client;
+    final requestedStaff = widget.isStaff;
     final washId = widget.isStaff ? widget.staffWashId : null;
     if (widget.isStaff && (washId == null || washId.isEmpty)) return null;
     final result = await widget.client
         .rpc('get_owner_wash_dashboard', params: {'p_wash_id': washId})
         .timeout(_initialRequestTimeout);
     final wash = ownerWashDashboardRow(result);
-    if (wash == null) return null;
+    if (!mounted || requestedUserId != widget.user.id ||
+        requestedClient != widget.client || requestedStaff != widget.isStaff ||
+        (requestedStaff && washId != widget.staffWashId)) {
+      return null;
+    }
+    if (wash == null) {
+      _disposeQueue();
+      return null;
+    }
     final trialEndsAt = subscriptionTrialEndsAt(wash['trial_ends_at']);
     if (wash['subscription_status'] == 'trial' && trialEndsAt == null) {
+      _disposeQueue();
       return {...wash, 'subscription_status': 'trial_expiry_invalid'};
     }
     if (!widget.isStaff && wash['subscription_status'] == 'trial') {
@@ -114,8 +202,14 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             .eq('id', wash['id'])
             .select('id')
             .single();
+        _disposeQueue();
         return {...wash, 'subscription_status': 'expired', 'is_active': false};
       }
+    }
+    if (const ['active', 'trial'].contains(wash['subscription_status'])) {
+      _enableQueue(wash);
+    } else {
+      _disposeQueue();
     }
     return wash;
   }
@@ -157,6 +251,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       _ticketsStreamWashId = washId;
       _ticketsStream = _createTicketsStream(washId);
       _previousTickets = null;
+      _lastLiveTickets = null;
     }
     return _ticketsStream!;
   }
@@ -172,6 +267,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<Map<String, dynamic>?>(
+      key: ValueKey('${widget.user.id}:${widget.isStaff}:${widget.staffWashId}'),
       future: _washFuture,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -255,10 +351,22 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     }
     final washId = wash['id'].toString();
     return StreamBuilder<List<Map<String, dynamic>>>(
+      key: ValueKey(washId),
       stream: _ticketsStreamFor(washId),
       builder: (context, snapshot) {
-        final tickets = snapshot.data ?? const <Map<String, dynamic>>[];
-        if (snapshot.hasData) _observeNotifications(tickets);
+        final queue = _offlineQueue;
+        if (snapshot.hasError) {
+          _ticketStreamFailed = true;
+        } else if (snapshot.hasData && snapshot.connectionState == ConnectionState.active) {
+          _ticketStreamFailed = false;
+          _lastLiveTickets = snapshot.data;
+        }
+        final liveUnavailable = _ticketStreamFailed || snapshot.hasError ||
+            (queue?.connectionUnavailable == true && queue!.items.isNotEmpty);
+        final tickets = snapshot.data ?? _lastLiveTickets ?? const <Map<String, dynamic>>[];
+        if (snapshot.hasData && !_ticketStreamFailed && !snapshot.hasError) {
+          _observeNotifications(tickets);
+        }
         final unreadCount = tickets
             .where(
               (ticket) =>
@@ -320,6 +428,16 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           body: WashDoodleBackground(
             child: Column(
               children: [
+                if (queue != null && liveUnavailable)
+                  MaterialBanner(
+                    content: Text(context.l10n.offlineText('offline_live_stale')),
+                    actions: [
+                      TextButton(onPressed: () => _retryTickets(washId),
+                          child: Text(context.l10n.text('refresh'))),
+                    ],
+                  ),
+                if (queue != null && (queue.items.isNotEmpty || queue.storageError))
+                  _OfflineQueueBanner(queue: queue),
                 if (wash['subscription_status'] == 'trial' &&
                     trialDaysLeft != null &&
                     trialDaysLeft >= 0 &&
@@ -365,7 +483,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     ],
                   ),
                 Expanded(
-                  child: snapshot.hasError
+                  child: snapshot.hasError && queue == null
                       ? _OwnerError(
                           error: snapshot.error!,
                           onRetry: () => _retryTickets(washId),
@@ -459,6 +577,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     String nextStatus, {
     String? paymentMethod,
   }) async {
+    if (_offlineQueue != null && _ticketStreamFailed) {
+      _showError(context.l10n.offlineText('offline_transition_requires_connection'));
+      return false;
+    }
     final id = ticket['id'].toString();
     if (!_transitioning.add(id)) return false;
     try {
@@ -526,6 +648,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           builder: (context) => AddVehicleSheet(
             client: widget.client,
             wash: wash,
+            offlineQueue: _offlineQueue,
             onCreated: () {
               if (mounted) setState(() {});
             },
@@ -1672,17 +1795,161 @@ class _AppointmentsTab extends StatelessWidget {
   }
 }
 
+class _OfflineQueueBanner extends StatelessWidget {
+  const _OfflineQueueBanner({required this.queue});
+  final OwnerOfflineQueue queue;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final failed = queue.items.where((item) => item.failure != null).length;
+    final message = queue.storageError
+        ? l10n.offlineText('offline_storage_error')
+        : queue.accessUnavailable
+            ? l10n.offlineText('offline_access_unavailable')
+            : l10n.offlineText('offline_summary')
+                .replaceAll('{pending}', '${queue.items.length - failed}')
+                .replaceAll('{failed}', '$failed');
+    return MaterialBanner(
+      leading: Icon(queue.syncing ? Icons.sync : Icons.cloud_off),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (context) => _OfflineQueueDialog(queue: queue),
+          ),
+          child: Text(l10n.offlineText('offline_view_pending')),
+        ),
+      ],
+    );
+  }
+}
+
+class _OfflineQueueDialog extends StatelessWidget {
+  const _OfflineQueueDialog({required this.queue});
+  final OwnerOfflineQueue queue;
+
+  Future<void> _discard(BuildContext context, OwnerQueuedVehicle vehicle) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.offlineText('offline_discard_title')),
+        content: Text(context.l10n.offlineText('offline_discard_message')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false),
+              child: Text(context.l10n.text('cancel'))),
+          TextButton(onPressed: () => Navigator.pop(context, true),
+              child: Text(context.l10n.offlineText('offline_discard_title'))),
+        ],
+      ),
+    );
+    if (confirmed == true) await queue.discardRejected(vehicle);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: queue,
+      builder: (context, _) {
+        final l10n = context.l10n;
+        return AlertDialog(
+          title: Text(l10n.offlineText('offline_view_pending')),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(l10n.offlineText('offline_privacy_notice')),
+                  const SizedBox(height: 8),
+                  if (queue.items.isEmpty) Text(l10n.offlineText('offline_no_pending')),
+                  for (final item in queue.items) Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(item.plate, style: const TextStyle(fontWeight: FontWeight.bold)),
+                          Text(shortDate(item.queuedAt)),
+                          Text([
+                            if (item.payload['car_info']?.toString().trim().isNotEmpty == true)
+                              item.payload['car_info'].toString(),
+                            if (item.payload['service_name']?.toString().trim().isNotEmpty == true)
+                              item.payload['service_name'].toString(),
+                            money(item.payload['price']),
+                          ].join(' · ')),
+                          Text(l10n.offlineText(switch(item.failure) {
+                            QueueFailure.duplicatePlate => 'offline_duplicate_remote',
+                            QueueFailure.rejected => 'offline_rejected',
+                            null => 'offline_waiting_sync',
+                          })),
+                          if (item.failure != null) Wrap(
+                            children: [
+                              TextButton(
+                                onPressed: queue.syncing ? null : () async {
+                                  try {
+                                    await queue.retry(item);
+                                  } catch (_) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text(l10n.offlineText('offline_storage_error'))),
+                                      );
+                                    }
+                                  }
+                                },
+                                child: Text(l10n.offlineText('offline_retry')),
+                              ),
+                              TextButton(
+                                onPressed: queue.syncing ? null : () async {
+                                  try {
+                                    await _discard(context, item);
+                                  } catch (_) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text(l10n.offlineText('offline_storage_error'))),
+                                      );
+                                    }
+                                  }
+                                },
+                                child: Text(l10n.offlineText('offline_discard_title')),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: queue.syncing ? null : queue.sync,
+                child: Text(l10n.offlineText('offline_retry'))),
+            TextButton(onPressed: () => Navigator.pop(context),
+                child: Text(l10n.text('close'))),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class AddVehicleSheet extends StatefulWidget {
   const AddVehicleSheet({
     super.key,
     required this.client,
     required this.wash,
     required this.onCreated,
+    this.offlineQueue,
   });
 
   final SupabaseClient client;
   final Map<String, dynamic> wash;
   final VoidCallback onCreated;
+  final OwnerOfflineQueue? offlineQueue;
 
   @override
   State<AddVehicleSheet> createState() => _AddVehicleSheetState();
@@ -1713,6 +1980,8 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
   @override
   void initState() {
     super.initState();
+    // Owner form is immediately usable offline; package choices are optional.
+    _loading = widget.offlineQueue == null;
     _loadChoices();
   }
 
@@ -1745,8 +2014,10 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
     } catch (error) {
       if (mounted) {
         setState(() => _loading = false);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+        if (widget.offlineQueue == null) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error.toString())));
+        }
       }
     }
   }
@@ -1862,19 +2133,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
     setState(() => _saving = true);
     try {
       final plate = _plate.text.trim().toUpperCase();
-      final exists = await widget.client
-          .from('wash_tickets')
-          .select('id')
-          .eq('wash_id', widget.wash['id'])
-          .eq('plate_number', plate)
-          .inFilter('status', ['waiting', 'washing', 'ready'])
-          .limit(1).timeout(_initialRequestTimeout);
-      if (!mounted) return;
-      if (exists.isNotEmpty) {
-        setState(() => _duplicate = true);
-        throw StateError(l10n.text('plate_already_active'));
-      }
-      await widget.client.from('wash_tickets').insert({
+      final payload = <String, dynamic>{
         'client_request_id': _requestId,
         'wash_id': widget.wash['id'],
         'customer_id': null,
@@ -1892,11 +2151,39 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
         'service_name': _serviceName.text.trim().isEmpty
             ? null
             : _serviceName.text.trim(),
-        'price': asDouble(_price.text),
+        'price': asDouble(_price.text.trim().replaceAll(',', '.')),
         'notes': _notes.text.trim().isEmpty ? null : _notes.text.trim(),
         'status': 'waiting',
         'is_appointment': false,
-      }).timeout(_initialRequestTimeout);
+      };
+      final queue = widget.offlineQueue;
+      if (queue != null) {
+        final now = DateTime.now().toUtc();
+        payload['created_at'] = now.toIso8601String();
+        await queue.enqueue(OwnerQueuedVehicle(payload: payload, queuedAt: now));
+        if (!mounted) return;
+        widget.onCreated();
+        unawaited(HapticFeedback.lightImpact());
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.offlineText('offline_saved_locally'))),
+        );
+        Navigator.pop(context);
+        return;
+      }
+      final exists = await widget.client
+          .from('wash_tickets')
+          .select('id')
+          .eq('wash_id', widget.wash['id'])
+          .eq('plate_number', plate)
+          .inFilter('status', ['waiting', 'washing', 'ready'])
+          .limit(1).timeout(_initialRequestTimeout);
+      if (!mounted) return;
+      if (exists.isNotEmpty) {
+        setState(() => _duplicate = true);
+        throw StateError(l10n.text('plate_already_active'));
+      }
+      await widget.client.from('wash_tickets').insert(payload)
+          .timeout(_initialRequestTimeout);
       if (!mounted) return;
       widget.onCreated();
       unawaited(HapticFeedback.lightImpact());
@@ -1905,6 +2192,18 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
       );
       Navigator.pop(context);
     } catch (error) {
+      if (widget.offlineQueue != null) {
+        if (mounted) {
+          if (error is OwnerQueueDuplicate) {
+            setState(() => _duplicate = true);
+          }
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n.offlineText(error is OwnerQueueDuplicate
+                ? 'offline_duplicate_local' : 'offline_save_failed'))),
+          );
+        }
+        return;
+      }
       try {
         final saved = await widget.client.from('wash_tickets').select('id')
             .eq('wash_id', widget.wash['id'])
@@ -1943,7 +2242,13 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                    if (widget.offlineQueue != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Text(context.l10n.offlineText('offline_privacy_notice')),
+                      ),
                     TextFormField(
+                      key: const ValueKey('owner_walkin_plate'),
                       controller: _plate,
                       focusNode: _plateFocus,
                       textCapitalization: TextCapitalization.characters,
@@ -2016,7 +2321,19 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: DropdownButtonFormField<String>(
+                          child: widget.offlineQueue != null &&
+                              (_services.isEmpty ||
+                               (_serviceName.text.isNotEmpty &&
+                                !_services.any((row) => row['name'] == _serviceName.text)))
+                              ? TextFormField(
+                                  key: const ValueKey('owner_walkin_service'),
+                                  controller: _serviceName,
+                                  decoration: InputDecoration(
+                                    labelText: context.l10n.text('service_package'),
+                                    helperText: context.l10n.offlineText('offline_manual_service'),
+                                  ),
+                                )
+                              : DropdownButtonFormField<String>(
                             initialValue:
                                 _services.any(
                                   (service) =>
@@ -2044,6 +2361,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: TextFormField(
+                            key: const ValueKey('owner_walkin_price'),
                             controller: _price,
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
@@ -2051,6 +2369,12 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                             decoration: InputDecoration(
                               labelText: context.l10n.text('price'),
                             ),
+                            validator: (value) {
+                              if (value == null || value.trim().isEmpty) return null;
+                              final amount = double.tryParse(value.trim().replaceAll(',', '.'));
+                              return amount != null && amount.isFinite && amount >= 0
+                                  ? null : context.l10n.offlineText('offline_invalid_price');
+                            },
                           ),
                         ),
                       ],
