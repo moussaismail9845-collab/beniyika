@@ -295,7 +295,8 @@ SET search_path = ''
 AS $function$
   SELECT w.id, w.name, w.address, w.city, w.phone, w.owner_id,
     w.logo_url, w.latitude, w.longitude, w.is_open, w.is_busy,
-    w.staff_perms, w.subscription_plan, w.subscription_status,
+    w.staff_perms, w.subscription_plan,
+    CASE WHEN w.subscription_status='active' AND w.paid_subscription_ends_at<=statement_timestamp() THEN 'expired' ELSE w.subscription_status END,
     w.trial_ends_at, w.loyalty_offer, w.loyalty_target, w.custom_debt_msg,
     w.custom_ready_msg
   FROM public.washes w
