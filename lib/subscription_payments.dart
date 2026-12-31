@@ -207,6 +207,10 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> {
             Text(l10n.text('sub_pending_explanation')),
           ],
         ))),
+      ] else if (quote.isNotEmpty && state['can_request']!=true) ...[
+        Text(l10n.text('sub_inactive')),
+        Text('${_period(context,quote['plan'])} · ${money(quote['amount'])} TRY'),
+        FilledButton(onPressed:_busy?null:()=>_run('submit_subscription_transfer',{'p_quote_id':id}),child:Text(l10n.text('sub_transferred'))),
       ] else if (quote.isNotEmpty) ...[
         Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
           crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -269,13 +273,24 @@ class _AdminSubscriptionsPageState extends State<AdminSubscriptionsPage> {
   final _monthly=TextEditingController(),_annual=TextEditingController(),
     _beneficiary=TextEditingController(),_iban=TextEditingController(),_phone=TextEditingController();
   Map<String,dynamic>? _data;
-  bool _busy=false,_error=false;
+  bool _busy=false,_error=false,_polling=false;
+  Timer? _timer;
   Future<Map<String,dynamic>> _read() async => _object(await widget.client
       .rpc('get_admin_subscriptions').timeout(_timeout));
   @override
-  void initState(){super.initState();unawaited(_load());}
+  void initState(){super.initState();unawaited(_load());_timer=Timer.periodic(const Duration(seconds:20),(_)=>unawaited(_poll()));}
   @override
-  void dispose(){_monthly.dispose();_annual.dispose();_beneficiary.dispose();_iban.dispose();_phone.dispose();super.dispose();}
+  void dispose(){_timer?.cancel();_monthly.dispose();_annual.dispose();_beneficiary.dispose();_iban.dispose();_phone.dispose();super.dispose();}
+
+  Future<void> _poll() async {
+    if(_busy||_polling||!mounted)return;
+    _polling=true;
+    try {
+      final data=await _read();
+      if(mounted&&!_busy)setState(()=>_data=data);
+    } catch (_) { /* Keep the last successful inbox; refresh remains available. */ }
+    finally {_polling=false;}
+  }
 
   Future<void> _load({bool resetFields=true}) async {
     if(_busy)return;
