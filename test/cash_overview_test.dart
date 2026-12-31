@@ -1,0 +1,55 @@
+import 'dart:ui' show Size;
+import 'package:beniyika/app_localizations.dart';
+import 'package:beniyika/owner_dashboard.dart';
+import 'package:beniyika/oto_theme.dart';
+import 'package:flutter_localizations/flutter_localizations.dart' as fl;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart' as ui;
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+void main() {
+  testWidgets('cash overview and close-day action stay visible, cancel never writes', (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var writes = 0;
+    final client = (await tester.runAsync(() async {
+      final c = SupabaseClient('https://example.test', 'test-key', httpClient: MockClient((request) async {
+        if (request.method != 'GET' && request.method != 'HEAD') writes++;
+        return http.Response('[]', 200, request: request, headers: {'content-type': 'application/json'});
+      }));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      return c;
+    }))!;
+    const locale = ui.Locale('ar');
+    const l10n = AppLocalizations(locale);
+    ui.Widget app(bool owner) => ui.MaterialApp(
+      key: ui.ValueKey(owner),
+      locale: locale, theme: buildOtoWashTheme('Cairo'),
+      localizationsDelegates: const [AppLocalizations.delegate, ...ui.GlobalMaterialLocalizations.delegates, fl.GlobalWidgetsLocalizations.delegate],
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: ui.Scaffold(body: CashReportsTab(client: client, wash: const {'id':'test'}, canManageCash: owner, visible: true)),
+    );
+    await tester.pumpWidget(app(true));
+    await tester.pumpAndSettle();
+    final close = find.text(l10n.text('close_day'));
+    expect(close.hitTestable(), findsOneWidget);
+    await tester.tap(find.text(l10n.text('unpaid_debts')));
+    await tester.pumpAndSettle();
+    expect(close.hitTestable(), findsOneWidget);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.text('daily_closing')), findsOneWidget);
+    await tester.tap(find.text(l10n.text('cancel')));
+    await tester.pumpAndSettle();
+    expect(writes, 0);
+    await tester.pumpWidget(app(false));
+    await tester.pumpAndSettle();
+    expect(close, findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const ui.SizedBox.shrink());
+  });
+}

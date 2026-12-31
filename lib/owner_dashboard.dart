@@ -8,7 +8,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_localizations.dart';
 import 'pwa_install.dart';
-import 'app_language.dart';
 import 'dashboard_common.dart';
 import 'workflow_widgets.dart';
 import 'owner_offline_queue.dart';
@@ -283,12 +282,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             appBar: AppBar(
               title: const Text('OtoWash'),
               actions: [
-                ChangePasswordAction(client: widget.client),
-                IconButton(
-                  tooltip: context.l10n.text('sign_out'),
-                  onPressed: widget.client.auth.signOut,
-                  icon: const Icon(Icons.logout),
-                ),
+                AccountSettingsAction(client: widget.client),
               ],
             ),
             body: WashDoodleBackground(
@@ -326,12 +320,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         appBar: AppBar(
           title: Text(wash['name']?.toString() ?? context.l10n.text('wash')),
           actions: [
-            ChangePasswordAction(client: widget.client),
-            IconButton(
-              tooltip: context.l10n.text('sign_out'),
-              onPressed: widget.client.auth.signOut,
-              icon: const Icon(Icons.logout),
-            ),
+            AccountSettingsAction(client: widget.client),
           ],
         ),
         body: Center(
@@ -410,19 +399,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   child: const Icon(Icons.notifications_outlined),
                 ),
               ),
-              IconButton(
-                tooltip: context.l10n.text('wash_settings'),
-                onPressed: () => _openSettings(wash),
-                icon: const Icon(Icons.settings_outlined),
-              ),
               const PwaInstallAction(),
-              const LanguageSwitcher(),
-              ChangePasswordAction(client: widget.client),
-              IconButton(
-                tooltip: context.l10n.text('sign_out'),
-                onPressed: widget.client.auth.signOut,
-                icon: const Icon(Icons.logout),
-              ),
             ],
           ),
           body: WashDoodleBackground(
@@ -484,11 +461,13 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   ),
                 Expanded(
                   child: snapshot.hasError && queue == null
-                      ? _OwnerError(
-                          error: snapshot.error!,
-                          onRetry: () => _retryTickets(washId),
-                          client: widget.client,
-                        )
+                      ? (_tab == 3
+                          ? AccountSettingsPanel(client: widget.client, onBusinessSettings: () => _openSettings(wash))
+                          : _OwnerError(
+                            error: snapshot.error!,
+                            onRetry: () => _retryTickets(washId),
+                            client: widget.client,
+                          ))
                       : IndexedStack(
                           index: _tab,
                           children: [
@@ -505,7 +484,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                               client: widget.client,
                               onChangeStatus: _advance,
                             ),
-                            _CashReportsTab(client: widget.client, wash: wash, canManageCash: !widget.isStaff, visible: _tab == 2),
+                            CashReportsTab(client: widget.client, wash: wash, canManageCash: !widget.isStaff, visible: _tab == 2),
+                            AccountSettingsPanel(client: widget.client, onBusinessSettings: () => _openSettings(wash)),
                           ],
                         ),
                 ),
@@ -550,6 +530,11 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 icon: Icon(Icons.payments_outlined),
                 selectedIcon: Icon(Icons.payments),
                 label: context.l10n.text('cash_reports'),
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.settings_outlined),
+                selectedIcon: Icon(Icons.settings),
+                label: context.l10n.text('settings'),
               ),
             ],
           ),
@@ -896,12 +881,7 @@ class _WashSetupFormState extends State<_WashSetupForm> {
         appBar: AppBar(
           title: const Text('OtoWash'),
           actions: [
-            ChangePasswordAction(client: widget.client),
-            IconButton(
-              tooltip: context.l10n.text('sign_out'),
-              onPressed: widget.client.auth.signOut,
-              icon: const Icon(Icons.logout),
-            ),
+            AccountSettingsAction(client: widget.client),
           ],
         ),
         body: WashDoodleBackground(
@@ -921,13 +901,7 @@ class _WashSetupFormState extends State<_WashSetupForm> {
       appBar: AppBar(
         title: Text(context.l10n.text('setup_wash')),
         actions: [
-          const LanguageSwitcher(),
-          ChangePasswordAction(client: widget.client),
-          IconButton(
-            tooltip: context.l10n.text('sign_out'),
-            onPressed: widget.client.auth.signOut,
-            icon: const Icon(Icons.logout),
-          ),
+          AccountSettingsAction(client: widget.client),
         ],
       ),
       body: WashDoodleBackground(
@@ -1532,12 +1506,7 @@ class _OwnerError extends StatelessWidget {
     appBar: AppBar(
       title: const Text('OtoWash'),
       actions: [
-        ChangePasswordAction(client: client),
-        IconButton(
-          tooltip: context.l10n.text('sign_out'),
-          onPressed: client.auth.signOut,
-          icon: const Icon(Icons.logout),
-        ),
+        AccountSettingsAction(client: client),
       ],
     ),
     body: WashDoodleBackground(
@@ -3024,6 +2993,8 @@ Map<String, dynamic> _readStaffPermissions(Object? value) {
 String _staffPermissionLabel(BuildContext context, String key) {
   return switch (key) {
     'can_delete' => context.l10n.text('staff_permission_can_delete'),
+    'can_discount' => context.l10n.text('staff_permission_can_discount'),
+    'can_view_cash' => context.l10n.text('staff_permission_can_view_cash'),
     _ => key.replaceAll('_', ' '),
   };
 }
@@ -3352,8 +3323,8 @@ class CashReportSummary {
   }
 }
 
-class _CashReportsTab extends StatefulWidget {
-  const _CashReportsTab({required this.client, required this.wash, required this.canManageCash, required this.visible});
+class CashReportsTab extends StatefulWidget {
+  const CashReportsTab({super.key, required this.client, required this.wash, required this.canManageCash, required this.visible});
 
   final SupabaseClient client;
   final Map<String, dynamic> wash;
@@ -3361,10 +3332,10 @@ class _CashReportsTab extends StatefulWidget {
   final bool visible;
 
   @override
-  State<_CashReportsTab> createState() => _CashReportsTabState();
+  State<CashReportsTab> createState() => _CashReportsTabState();
 }
 
-class _CashReportsTabState extends State<_CashReportsTab> {
+class _CashReportsTabState extends State<CashReportsTab> {
   int _tab = 0;
   bool _isClosing = false;
   bool? _closingDayColumnAvailable;
@@ -3406,7 +3377,7 @@ class _CashReportsTabState extends State<_CashReportsTab> {
   }
 
   @override
-  void didUpdateWidget(covariant _CashReportsTab oldWidget) {
+  void didUpdateWidget(covariant CashReportsTab oldWidget) {
     super.didUpdateWidget(oldWidget);
     if ((!oldWidget.visible && widget.visible) || oldWidget.wash['id'] != widget.wash['id']) {
       _tickets = _loadTickets();

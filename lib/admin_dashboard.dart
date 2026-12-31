@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'app_language.dart';
 import 'admin_wash_actions.dart';
 import 'app_localizations.dart';
 import 'pwa_install.dart';
@@ -9,87 +8,20 @@ import 'dashboard_common.dart';
 
 const _initialQueryTimeout = Duration(seconds: 20);
 
-PreferredSizeWidget buildAdminAppBar(
-  BuildContext context, {
-  required SupabaseClient client,
-  required Future<void> Function() onRefresh,
-}) {
-  List<Widget> actions(BuildContext actionContext, {VoidCallback? dismiss}) => [
-    IconButton(
-      tooltip: actionContext.l10n.text('refresh'),
-      onPressed: () async {
-        dismiss?.call();
-        await onRefresh();
-      },
-      icon: const Icon(Icons.refresh),
-    ),
+PreferredSizeWidget buildAdminAppBar(BuildContext context, {
+  required SupabaseClient client, required Future<void> Function() onRefresh,
+}) => AppBar(
+  title: FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: AlignmentDirectional.centerStart,
+    child: Text(context.l10n.text('admin_dashboard'), maxLines: 1, softWrap: false),
+  ),
+  actions: [
+    IconButton(tooltip: context.l10n.text('refresh'), onPressed: onRefresh, icon: const Icon(Icons.refresh)),
     const PwaInstallAction(),
-    const LanguageSwitcher(),
-    ChangePasswordAction(client: client),
-    IconButton(
-      tooltip: actionContext.l10n.text('sign_out'),
-      onPressed: () async {
-        dismiss?.call();
-        await client.auth.signOut();
-      },
-      icon: const Icon(Icons.logout),
-    ),
-  ];
-
-  final compact = MediaQuery.sizeOf(context).width < 600;
-  return AppBar(
-    title: FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: AlignmentDirectional.centerStart,
-      child: Text(
-        context.l10n.text('admin_dashboard'),
-        maxLines: 1,
-        softWrap: false,
-      ),
-    ),
-    actions: compact
-        ? [
-            IconButton(
-              key: const ValueKey('admin-more-actions'),
-              tooltip: MaterialLocalizations.of(context).moreButtonTooltip,
-              icon: const Icon(Icons.more_vert),
-              onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                builder: (sheetContext) => SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          MaterialLocalizations.of(sheetContext).moreButtonTooltip,
-                          style: Theme.of(sheetContext).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          alignment: WrapAlignment.center,
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: actions(
-                            sheetContext,
-                            dismiss: () => Navigator.pop(sheetContext),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        TextButton(
-                          onPressed: () => Navigator.pop(sheetContext),
-                          child: Text(sheetContext.l10n.text('close')),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ]
-        : actions(context),
-  );
-}
+    AccountSettingsAction(client: client),
+  ],
+);
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key, required this.client, required this.user});

@@ -41,26 +41,25 @@ void main() {
         final rect = tester.getRect(title);
         expect(rect.left, greaterThanOrEqualTo(0));
         expect(rect.right, lessThanOrEqualTo(width + .1));
-        final more = find.byKey(const ui.ValueKey('admin-more-actions'));
+        final settings = find.byKey(const ui.ValueKey('account-settings-action'));
         final refresh = find.byWidgetPredicate((w) => w is ui.IconButton && w.tooltip == l10n.text('refresh'));
-        if (width < 600) {
-          expect(more, findsOneWidget);
-          expect(refresh, findsNothing);
-          await tester.tap(more);
-          await tester.pumpAndSettle();
-        } else {
-          expect(more, findsNothing);
-        }
+        expect(settings, findsOneWidget);
         expect(refresh, findsOneWidget);
         expect(find.byType(PwaInstallAction), findsOneWidget);
-        expect(find.byType(LanguageSwitcher), findsOneWidget);
-        expect(find.byType(ChangePasswordAction), findsOneWidget);
-        expect(find.byWidgetPredicate((w) => w is ui.IconButton && w.tooltip == l10n.text('sign_out')), findsOneWidget);
+        expect(find.byType(LanguageSwitcher), findsNothing);
+        expect(find.byType(ChangePasswordAction), findsNothing);
+        await tester.tap(settings);
+        await tester.pumpAndSettle();
+        expect(find.byType(AccountSettingsPanel), findsOneWidget);
+        for (final key in ['language', 'change_password', 'sign_out']) {
+          expect(find.text(l10n.text(key)), findsOneWidget);
+        }
+        tester.state<ui.NavigatorState>(find.byType(ui.Navigator).first).pop();
+        await tester.pumpAndSettle();
         final prior = refreshed;
         await tester.tap(refresh);
         await tester.pumpAndSettle();
         expect(refreshed, prior + 1);
-        if (width < 600) expect(refresh, findsNothing);
         expect(tester.takeException(), isNull);
       }
     }
