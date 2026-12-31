@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'admin_wash_actions.dart';
 import 'app_localizations.dart';
+import 'subscription_payments.dart';
 import 'pwa_install.dart';
 import 'dashboard_common.dart';
 
@@ -101,6 +102,17 @@ class _AdminDashboardState extends State<AdminDashboard> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                FilledButton.icon(
+                  onPressed: () async {
+                    await Navigator.of(context).push<void>(MaterialPageRoute(
+                      builder: (_) => AdminSubscriptionsPage(client:widget.client),
+                    ));
+                    if(mounted) await _refresh();
+                  },
+                  icon: const Icon(Icons.receipt_long_outlined),
+                  label: Text(context.l10n.text('sub_admin')),
+                ),
+                const SizedBox(height:12),
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,
