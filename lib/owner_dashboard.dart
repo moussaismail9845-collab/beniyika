@@ -268,10 +268,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         final appointmentCount = tickets
             .where(
               (ticket) =>
-                  ticket['is_appointment'] == true &&
-                  const [
-                    'booked', 'picking_up', 'at_wash', 'returning',
-                  ].contains(ticket['status']),
+                  ticket['status'] == 'returning' ||
+                  (ticket['is_appointment'] == true &&
+                  const ['booked', 'picking_up', 'at_wash'].contains(ticket['status'])),
             )
             .length;
         final washName = wash['name']?.toString().trim() ?? '';
@@ -481,14 +480,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         );
       }
       if (mounted) {
-        // Dismiss a detail sheet, never navigate away from the dashboard itself.
-        if (_tab == 0) await Navigator.of(context).maybePop();
-        if (mounted) {
-          unawaited(HapticFeedback.lightImpact());
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.text('saved_successfully'))),
-          );
-        }
+        unawaited(HapticFeedback.lightImpact());
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.text('saved_successfully'))),
+        );
       }
       return true;
     } catch (error) {
@@ -1067,9 +1062,13 @@ class _ActiveBoardState extends State<_ActiveBoard> {
               itemBuilder: (context, index) {
                 final ticket = rows[index];
                 return _TicketCard(
+                  key: ValueKey(ticket['id']),
                   ticket: ticket,
                   status: status,
                   onTap: () => _showTicket(context, ticket),
+                  quickAction: status == 'waiting' || status == 'washing'
+                      ? () async { await onChangeStatus(ticket, status == 'waiting' ? 'washing' : 'ready'); }
+                      : null,
                 );
               },
             ),
@@ -1084,12 +1083,21 @@ class _ActiveBoardState extends State<_ActiveBoard> {
     Map<String, dynamic> ticket,
   ) async {
     final status = ticket['status']?.toString() ?? '';
-    final vehicle = await client
-        .from('vehicles')
-        .select('loyalty_points,total_debt')
-        .eq('wash_id', wash['id'])
-        .eq('plate_number', ticket['plate_number'] ?? '')
-        .maybeSingle();
+    final pickup = ticket['pickup_address']?.toString().trim().isNotEmpty == true;
+    Future<void> advanceAndClose(BuildContext sheet, String next) async {
+      final changed = await onChangeStatus(ticket, next);
+      if (changed && sheet.mounted) Navigator.pop(sheet);
+    }
+    Map<String, dynamic>? vehicle;
+    try {
+      vehicle = await client.from('vehicles')
+          .select('loyalty_points,total_debt')
+          .eq('wash_id', wash['id'])
+          .eq('plate_number', ticket['plate_number'] ?? '')
+          .maybeSingle().timeout(_initialRequestTimeout);
+    } catch (_) {
+      // Vehicle loyalty data is optional; stage handling must still be available.
+    }
     if (!context.mounted) return;
     final points = int.tryParse('${vehicle?['loyalty_points'] ?? 0}') ?? 0;
     final target = int.tryParse('${wash['loyalty_target'] ?? 0}') ?? 0;
@@ -1152,13 +1160,13 @@ class _ActiveBoardState extends State<_ActiveBoard> {
               const SizedBox(height: 18),
               if (status == 'waiting')
                 WorkflowActionButton(
-                  action: () async { await onChangeStatus(ticket, 'washing'); },
+                  action: () => advanceAndClose(sheetContext, 'washing'),
                   icon: Icons.play_arrow,
                   label: sheetContext.l10n.text('start_wash'),
                 ),
               if (status == 'washing') ...[
                 WorkflowActionButton(
-                  action: () async { await onChangeStatus(ticket, 'ready'); },
+                  action: () => advanceAndClose(sheetContext, 'ready'),
                   icon: Icons.check,
                   label: sheetContext.l10n.text('ready'),
                 ),
@@ -1167,15 +1175,22 @@ class _ActiveBoardState extends State<_ActiveBoard> {
                   outlined: true,
                   action: () async {
                     final updated = await onChangeStatus(ticket, 'ready');
-                    if (updated && context.mounted) {
-                      await _sendReadyMessage(context, ticket);
+                    if (updated) {
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                      if (context.mounted) await _sendReadyMessage(context, ticket);
                     }
                   },
                   icon: Icons.chat,
                   label: sheetContext.l10n.text('ready_whatsapp'),
                 ),
               ],
-              if (status == 'ready')
+              if (status == 'ready' && pickup)
+                WorkflowActionButton(
+                  action: () => advanceAndClose(sheetContext, 'returning'),
+                  icon: Icons.delivery_dining,
+                  label: sheetContext.l10n.text('returning'),
+                ),
+              if (status == 'ready' && !pickup)
                 WorkflowActionButton(
                   action: () => _deliver(
                     sheetContext,
@@ -1223,7 +1238,9 @@ class _ActiveBoardState extends State<_ActiveBoard> {
         'delivered',
         paymentMethod: method,
       );
-      if (delivered && dashboardContext.mounted) {
+      if (delivered) {
+        if (context.mounted) Navigator.pop(context);
+        if (!dashboardContext.mounted) return;
         await launchWhatsApp(
           dashboardContext,
           ticket['customer_phone']?.toString() ?? '',
@@ -1285,20 +1302,23 @@ Widget _detail(String label, Object? value) => Padding(
 
 class _TicketCard extends StatelessWidget {
   const _TicketCard({
+    super.key,
     required this.ticket,
     required this.status,
     required this.onTap,
+    this.quickAction,
   });
 
   final Map<String, dynamic> ticket;
   final String status;
   final VoidCallback onTap;
+  final Future<void> Function()? quickAction;
 
   @override
   Widget build(BuildContext context) {
     final startedAt = switch (status) {
-      'washing' => ticket['started_at'] ?? ticket['created_at'],
-      'ready' => ticket['ready_at'] ?? ticket['created_at'],
+      'washing' => ticket['started_at'],
+      'ready' => ticket['ready_at'],
       _ => ticket['created_at'],
     };
     Widget content = InkWell(
@@ -1357,7 +1377,7 @@ class _TicketCard extends StatelessWidget {
               ],
             ),
             Padding(
-              padding: const EdgeInsets.only(left: 20),
+              padding: const EdgeInsetsDirectional.only(start: 20),
               child: Text(
                 elapsedLabel(
                   startedAt,
@@ -1367,6 +1387,18 @@ class _TicketCard extends StatelessWidget {
                 style: const TextStyle(fontSize: 11, color: Colors.white),
               ),
             ),
+            if (quickAction != null) ...[
+              const SizedBox(height: 6),
+              SizedBox(
+                width: double.infinity,
+                child: WorkflowActionButton(
+                  outlined: true,
+                  action: quickAction,
+                  label: context.l10n.text(status == 'waiting' ? 'start_wash' : 'ready'),
+                  icon: status == 'waiting' ? Icons.play_arrow : Icons.check,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -1450,10 +1482,9 @@ class _AppointmentsTab extends StatelessWidget {
         tickets
             .where(
               (ticket) =>
-                  ticket['is_appointment'] == true &&
-                  const [
-                    'booked', 'picking_up', 'at_wash', 'returning',
-                  ].contains(ticket['status']),
+                  ticket['status'] == 'returning' ||
+                  (ticket['is_appointment'] == true &&
+                  const ['booked', 'picking_up', 'at_wash'].contains(ticket['status'])),
             )
             .toList()
           ..sort((a, b) {
@@ -1539,16 +1570,22 @@ class _AppointmentsTab extends StatelessWidget {
                       ],
                       if (ticket['status'] == 'picking_up')
                         WorkflowActionButton(
-                          action: () async { await onChangeStatus(ticket, 'at_wash'); },
+                          action: () async { await onChangeStatus(ticket, 'waiting'); },
                           icon: Icons.local_car_wash,
                           label: context.l10n.text('at_wash'),
                         ),
-                      if (ticket['status'] == 'at_wash')
+                      if (ticket['status'] == 'at_wash') ...[
+                        WorkflowActionButton(
+                          action: () async { await onChangeStatus(ticket, 'waiting'); },
+                          icon: Icons.play_arrow,
+                          label: context.l10n.text('add_to_waiting'),
+                        ),
                         WorkflowActionButton(
                           action: () async { await onChangeStatus(ticket, 'returning'); },
                           icon: Icons.delivery_dining,
                           label: context.l10n.text('returning'),
                         ),
+                      ],
                       if (ticket['status'] == 'returning')
                         WorkflowActionButton(
                           action: () => _finishPickup(context, ticket),
@@ -3046,6 +3083,10 @@ class _CashReportsTabState extends State<_CashReportsTab> {
         padding: const EdgeInsets.all(16),
         children: [
           _summaryCard(context, context.l10n.text('today'), today),
+          StagePerformanceCard(tickets: rows.where((ticket) {
+            final end = dateTime(ticket['completed_at']);
+            return end != null && !end.isBefore(todayStart) && end.isBefore(todayEnd);
+          }).toList()),
           _summaryCard(context, context.l10n.text('this_month'), month),
           const SizedBox(height: 12),
           FilledButton.icon(
@@ -3545,6 +3586,9 @@ class _PulseBadgeState extends State<_PulseBadge>
   @override
   Widget build(BuildContext context) {
     if (widget.count == 0) return widget.child;
+    if (MediaQuery.of(context).disableAnimations) {
+      return Badge(label: Text(widget.count.toString()), child: widget.child);
+    }
     return AnimatedBuilder(
       animation: _pulse,
       builder: (context, child) =>

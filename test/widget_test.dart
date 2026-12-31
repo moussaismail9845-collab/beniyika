@@ -6,6 +6,8 @@ import 'package:beniyika/app_localizations.dart';
 import 'package:beniyika/dashboard_common.dart';
 import 'package:beniyika/main.dart';
 import 'package:beniyika/workflow_widgets.dart';
+import 'package:beniyika/customer_dashboard.dart' show BookAppointmentPage;
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:material_ui/material_ui.dart' as flutter;
 import 'package:beniyika/owner_dashboard.dart'
     show CashReportSummary, WashNameBanner;
@@ -163,6 +165,61 @@ void main() {
     expect(washing['ready'], isNull);
   });
 
+  test('pickup return uses actual wash stage duration and excludes invalid legacy timing', () {
+    final start = DateTime.utc(2026, 12, 31, 10);
+    final ticket = <String, dynamic>{
+      'status':'returning', 'created_at':start.toIso8601String(),
+      'started_at':start.add(const Duration(minutes:5)).toIso8601String(),
+      'ready_at':start.add(const Duration(minutes:25)).toIso8601String(),
+    };
+    final times=ticketStageDurations(ticket,now:start.add(const Duration(minutes:40)));
+    expect(times['washing']?.inMinutes,20);
+    expect(times['ready']?.inMinutes,15);
+    expect(times['total_duration']?.inMinutes,40);
+    final legacy={'status':'delivered','created_at':start,'completed_at':start.add(const Duration(hours:20))};
+    expect(ticketStageDurations(legacy,now:start)['total_duration'],isNull);
+    final average=averageStageDurations([
+      {...ticket,'status':'delivered','completed_at':start.add(const Duration(minutes:40)).toIso8601String()},
+      legacy,
+    ]);
+    expect(average['washing']?.inMinutes,20);
+    expect(average['total_duration']?.inMinutes,40);
+  });
+
+  testWidgets('actual booking form fits narrow phone in English and Arabic with fixed action', (tester) async {
+    tester.view.physicalSize=const Size(360,760);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final user=User(id:'test-user',appMetadata:const {},userMetadata:const {'full_name':'Musa'},
+        aud:'authenticated',createdAt:'2026-12-31T00:00:00Z');
+    for (final locale in [const Locale('en'),const Locale('ar')]) {
+      await tester.pumpWidget(MaterialApp(
+        key:flutter.ValueKey(locale),
+        locale:locale,
+        localizationsDelegates:const [AppLocalizations.delegate,...GlobalMaterialLocalizations.delegates],
+        supportedLocales:AppLocalizations.supportedLocales,
+        home:BookAppointmentPage(
+          wash:const {'name':'Test wash'},
+          services:const [{'name':'Standard wash','price':100,'price_sedan':100,'price_suv':130}],
+          user:user,
+          recentTickets:const [{'plate_number':'27 AB 123','car_info':'Toyota Corolla','car_size':'sedan'}],
+          onSubmit:(_,__) async => 'test-token',
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text(AppLocalizations(locale).text('book')).hitTestable(),findsOneWidget);
+      await tester.tap(find.text('27 AB 123'));
+      await tester.pumpAndSettle();
+      expect(find.text('Toyota Corolla'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.drag(find.byType(flutter.ListView).first,const flutter.Offset(0,-600));
+      await tester.pumpAndSettle();
+      expect(find.text(AppLocalizations(locale).text('book')).hitTestable(),findsOneWidget);
+      expect(tester.takeException(),isNull);
+    }
+  });
+
   test('request keys are valid random version four UUIDs', () {
     final ids = List.generate(100, (_) => newClientRequestId());
     expect(ids.toSet(), hasLength(100));
@@ -178,7 +235,10 @@ void main() {
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(body: VehicleIdentityField(controller:controller, onSelected:(v) => chosen=v)),
     ));
-    await tester.enterText(find.byType(flutter.TextField), 'Toyota co');
+    final field = find.byType(flutter.EditableText);
+    expect(field, findsOneWidget);
+    await tester.tap(field);
+    await tester.enterText(field, 'Toyota co');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Toyota Corolla').last);
     await tester.pumpAndSettle();

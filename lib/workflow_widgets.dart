@@ -98,17 +98,15 @@ Map<String, Duration?> ticketStageDurations(
     return until.difference(from);
   }
 
-  if (!const ['waiting', 'washing', 'ready', 'delivered'].contains(status)) {
+  if (!const ['waiting', 'washing', 'ready', 'returning', 'delivered'].contains(status)) {
     return const {};
   }
   return {
     'waiting': between(arrival, started ?? (status == 'waiting' ? now : null)),
     'washing': between(started, ready ?? (status == 'washing' ? now : null)),
-    'ready': between(ready, completed ?? (status == 'ready' ? now : null)),
-    'total_duration': between(
-      arrival,
-      status == 'delivered' ? completed : now,
-    ),
+    'ready': between(ready, completed ?? (status == 'ready' || status == 'returning' ? now : null)),
+    'total_duration': (status == 'delivered' || status == 'returning') && started == null && ready == null
+        ? null : between(arrival, status == 'delivered' ? completed : now),
   };
 }
 
@@ -241,5 +239,61 @@ class _WorkflowActionButtonState extends State<WorkflowActionButton> {
             style: OutlinedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: dashboardNavy),
             onPressed: action, icon: icon, label: label)
         : FilledButton.icon(onPressed: action, icon: icon, label: label);
+  }
+}
+
+
+// Statistics use only completed, chronologically valid stage measurements.
+// Missing legacy timestamps do not count as zero-minute washes.
+Map<String, Duration?> averageStageDurations(List<Map<String, dynamic>> tickets) {
+  final samples = <String, List<int>>{
+    'waiting': [], 'washing': [], 'ready': [], 'total_duration': [],
+  };
+  for (final ticket in tickets) {
+    if (ticket['status'] != 'delivered') continue;
+    final completed = dateTime(ticket['completed_at']);
+    if (completed == null) continue;
+    final durations = ticketStageDurations(ticket, now: completed);
+    for (final entry in samples.entries) {
+      final duration = durations[entry.key];
+      if (duration != null) entry.value.add(duration.inSeconds);
+    }
+  }
+  return {
+    for (final entry in samples.entries)
+      entry.key: entry.value.isEmpty ? null : Duration(seconds:
+          (entry.value.reduce((a,b) => a+b) / entry.value.length).round()),
+  };
+}
+
+class StagePerformanceCard extends StatelessWidget {
+  const StagePerformanceCard({super.key, required this.tickets});
+  final List<Map<String, dynamic>> tickets;
+
+  @override
+  Widget build(BuildContext context) {
+    final averages = averageStageDurations(tickets);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(context.l10n.text('today_avg_stage_time'),
+                style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 6),
+            for (final entry in averages.entries)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(children: [
+                  Expanded(child: Text(context.l10n.text(entry.key == 'ready' ? 'awaiting_delivery' : entry.key))),
+                  Text(stageDurationText(entry.value, context.l10n.text('minutes_short')),
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                ]),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }

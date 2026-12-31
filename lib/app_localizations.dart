@@ -51,6 +51,7 @@ class AppLocalizations {
 
   static const _workflowStrings = <String, Map<String, String>>{
     'en': {
+      'today_avg_stage_time': 'Today · average stage time',
       'trial_expiring': 'Expiring soon',
       'total_duration': 'Total time',
       'awaiting_delivery': 'Ready for collection',
@@ -67,6 +68,7 @@ class AppLocalizations {
       'booking_in_progress': 'Booking in progress',
     },
     'tr': {
+      'today_avg_stage_time': 'Bugün · ortalama aşama süresi',
       'trial_expiring': 'Yakında bitecek',
       'total_duration': 'Toplam süre',
       'awaiting_delivery': 'Teslimat bekliyor',
@@ -83,6 +85,7 @@ class AppLocalizations {
       'booking_in_progress': 'Rezervasyon yapılıyor',
     },
     'ar': {
+      'today_avg_stage_time': 'اليوم · متوسط مدة كل مرحلة',
       'trial_expiring': 'تنتهي قريباً',
       'total_duration': 'المدة الإجمالية',
       'awaiting_delivery': 'بانتظار التسليم',
@@ -99,6 +102,7 @@ class AppLocalizations {
       'booking_in_progress': 'جارٍ تأكيد الحجز',
     },
     'de': {
+      'today_avg_stage_time': 'Heute · durchschnittliche Phasendauer',
       'trial_expiring': 'Läuft bald ab',
       'total_duration': 'Gesamtdauer',
       'awaiting_delivery': 'Abholung ausstehend',
@@ -115,6 +119,7 @@ class AppLocalizations {
       'booking_in_progress': 'Buchung läuft',
     },
     'fr': {
+      'today_avg_stage_time': 'Aujourd’hui · durée moyenne par étape',
       'trial_expiring': 'Expire bientôt',
       'total_duration': 'Durée totale',
       'awaiting_delivery': 'En attente de remise',
@@ -131,6 +136,7 @@ class AppLocalizations {
       'booking_in_progress': 'Réservation en cours',
     },
     'es': {
+      'today_avg_stage_time': 'Hoy · duración media por etapa',
       'trial_expiring': 'Caduca pronto',
       'total_duration': 'Tiempo total',
       'awaiting_delivery': 'Esperando entrega',
@@ -147,6 +153,7 @@ class AppLocalizations {
       'booking_in_progress': 'Reserva en curso',
     },
     'nl': {
+      'today_avg_stage_time': 'Vandaag · gemiddelde tijd per fase',
       'trial_expiring': 'Verloopt binnenkort',
       'total_duration': 'Totale duur',
       'awaiting_delivery': 'Wacht op overdracht',

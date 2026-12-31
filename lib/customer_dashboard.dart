@@ -457,7 +457,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       final token = await Navigator.of(context).push<String>(
         MaterialPageRoute(
           fullscreenDialog: true,
-          builder: (context) => _BookAppointmentDialog(
+          builder: (context) => BookAppointmentPage(
             wash: wash,
             services: services,
             user: widget.user,
@@ -484,7 +484,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     }
   }
 
-  Future<String> _submitBooking(Map<String, dynamic> wash, _AppointmentDraft result, String requestId) async {
+  Future<String> _submitBooking(Map<String, dynamic> wash, AppointmentDraft result, String requestId) async {
     try {
       final insertedTicket = await widget.client.from('wash_tickets').insert({
         'client_request_id': requestId,
@@ -1052,8 +1052,8 @@ class _ReviewDialogState extends State<_ReviewDialog> {
   );
 }
 
-class _AppointmentDraft {
-  const _AppointmentDraft({
+class AppointmentDraft {
+  const AppointmentDraft({
     required this.plate,
     required this.customerName,
     required this.customerPhone,
@@ -1086,8 +1086,9 @@ class _AppointmentDraft {
   final String notes;
 }
 
-class _BookAppointmentDialog extends StatefulWidget {
-  const _BookAppointmentDialog({
+class BookAppointmentPage extends StatefulWidget {
+  const BookAppointmentPage({
+    super.key,
     required this.wash,
     required this.services,
     required this.user,
@@ -1099,13 +1100,13 @@ class _BookAppointmentDialog extends StatefulWidget {
   final List<Map<String, dynamic>> services;
   final User user;
   final List<Map<String, dynamic>> recentTickets;
-  final Future<String> Function(_AppointmentDraft, String) onSubmit;
+  final Future<String> Function(AppointmentDraft, String) onSubmit;
 
   @override
-  State<_BookAppointmentDialog> createState() => _BookAppointmentDialogState();
+  State<BookAppointmentPage> createState() => _BookAppointmentPageState();
 }
 
-class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
+class _BookAppointmentPageState extends State<BookAppointmentPage> {
   final _plate = TextEditingController();
   final _customerName = TextEditingController();
   final _customerPhone = TextEditingController();
@@ -1143,6 +1144,16 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
     _updatePrices();
   }
 
+  void _matchRecentPlate(String value) {
+    final match = _recentVehicles.where((row) =>
+      vehicleSearchKey(row['plate_number']?.toString() ?? '') == vehicleSearchKey(value)).firstOrNull;
+    if (match != null && _brandModel.text.trim().isEmpty && _size == null) {
+      _selectRecent(match);
+    } else {
+      setState(() {});
+    }
+  }
+
   void _suggestSize(String info) {
     final guess = suggestedCarSize(info);
     if (guess != null && (_size == null || _suggestedSize)) {
@@ -1164,7 +1175,7 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
 
   Future<void> _submit() async {
     if (!_canSubmit) return;
-    final draft = _AppointmentDraft(
+    final draft = AppointmentDraft(
       plate: _plate.text.trim().toUpperCase(),
       customerName: _customerName.text.trim(),
       customerPhone: _customerPhone.text.trim(),
@@ -1338,7 +1349,9 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: Scaffold(
     appBar: AppBar(
       automaticallyImplyLeading: !_saving,
       title: Text(context.l10n.text('book_at').replaceAll('{wash}',
@@ -1372,7 +1385,7 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
           TextField(
             controller: _plate,
             textCapitalization: TextCapitalization.characters,
-            onChanged: (_) => setState(() {}),
+            onChanged: _matchRecentPlate,
             decoration: InputDecoration(
               labelText: context.l10n.text('plate_number'),
             ),
@@ -1547,6 +1560,7 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
           ),
         ],
       ),
+    ),
     ),
   );
 }
