@@ -46,7 +46,36 @@ class SubscriptionStatusTile extends StatefulWidget {
 }
 
 class _SubscriptionStatusTileState extends State<SubscriptionStatusTile> {
-  late Future<Map<String, dynamic>> _state = _load();
+  late Future<Map<String, dynamic>> _state;
+  Timer? _timer;
+  bool _refreshing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _state = _load();
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(_refresh()));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (!mounted || _refreshing) return;
+    _refreshing = true;
+    final request = _load();
+    setState(() { _state = request; });
+    try {
+      await request;
+    } catch (_) {
+      // FutureBuilder handles the read failure; next poll can recover.
+    } finally {
+      _refreshing = false;
+    }
+  }
 
   Future<Map<String, dynamic>> _load() async => _object(await widget.client
       .rpc('get_owner_subscription', params: {'p_wash_id': widget.washId})
@@ -70,7 +99,7 @@ class _SubscriptionStatusTileState extends State<SubscriptionStatusTile> {
       trailing: const Icon(Icons.chevron_right),
       onTap: () async {
         await widget.onOpen();
-        if (mounted) setState(() => _state = _load());
+        if (mounted) await _refresh();
       },
     )),
   );
@@ -256,7 +285,7 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> {
         ],
       ],
       const SizedBox(height:12),
-      _support(config),
+      if (!_error) _support(config),
     ]);
   }
 }
