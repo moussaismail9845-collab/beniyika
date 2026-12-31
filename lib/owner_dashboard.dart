@@ -1174,7 +1174,7 @@ class _ActiveBoardState extends State<ActiveBoard> {
                     itemBuilder: (context, index) {
                       final ticket = rows[index];
                       final ticketStatus = ticket['status'].toString();
-                      return _TicketCard(key: ValueKey(ticket['id']), ticket: ticket, status: ticketStatus,
+                      return _TicketCard(key: ValueKey<String>(ticket['id'].toString()), ticket: ticket, status: ticketStatus,
                         onTap: () => _openTicketDetails(context, ticket),
                         quickAction: ticketStatus == 'waiting' || ticketStatus == 'washing'
                             ? () async { await _advanceFromBoard(ticket, ticketStatus == 'waiting' ? 'washing' : 'ready'); }
