@@ -40,11 +40,7 @@ void main() {
     await tester.tap(find.byKey(const ui.ValueKey('cash-tab-2')));
     await tester.pumpAndSettle();
     expect(close.hitTestable(), findsOneWidget);
-    // PostgREST may decode results outside the widget test's fake clock.
-    await tester.runAsync(() async {
-      await tester.tap(close);
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    });
+    await tester.tap(close);
     // The close action intentionally animates a busy indicator until the
     // confirmation dialog is dismissed, so do not wait for all animations.
     for (var frame = 0; frame < 30; frame++) {
@@ -57,6 +53,7 @@ void main() {
     expect((tester.widget<ui.AlertDialog>(dialog).title as ui.Text).data, l10n.text('daily_closing'));
     await tester.tap(find.descendant(of: dialog, matching: find.text(l10n.text('cancel'))));
     await tester.pumpAndSettle();
+    expect(find.byType(ui.AlertDialog), findsNothing);
     expect(writes, 0);
     await tester.pumpWidget(app(false));
     await tester.pumpAndSettle();
