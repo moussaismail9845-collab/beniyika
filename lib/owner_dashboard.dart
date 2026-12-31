@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_localizations.dart';
+import 'subscription_payments.dart';
 import 'pwa_install.dart';
 import 'dashboard_common.dart';
 import 'workflow_widgets.dart';
@@ -82,6 +83,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   bool _hasPendingBookingAlert = false;
   final Set<String> _transitioning = {};
   bool _openingAdd = false;
+  bool _pollingSubscription = false;
   String? _ticketsStreamWashId;
   Stream<List<Map<String, dynamic>>>? _ticketsStream;
 
@@ -90,7 +92,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     super.initState();
     _washFuture = _loadWash();
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {});
+        unawaited(_pollSubscription());
+      }
     });
     _queueClock = Timer.periodic(const Duration(seconds: 12), (_) {
       final queue = _offlineQueue;
@@ -195,14 +200,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     }
     if (!widget.isStaff && wash['subscription_status'] == 'trial') {
       if (trialEndsAt != null && !trialEndsAt.isAfter(DateTime.now())) {
-        await widget.client
-            .from('washes')
-            .update({'subscription_status': 'expired', 'is_active': false})
-            .eq('id', wash['id'])
-            .select('id')
-            .single();
+        // Expiry is already enforced by the server. Leave availability unchanged
+        // so an expired, non-archived wash can request subscription activation.
         _disposeQueue();
-        return {...wash, 'subscription_status': 'expired', 'is_active': false};
+        return {...wash, 'subscription_status': 'expired'};
       }
     }
     if (const ['active', 'trial'].contains(wash['subscription_status'])) {
@@ -216,6 +217,35 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   Future<void> _refreshWash() async {
     setState(() => _washFuture = _loadWash());
   }
+
+  Future<void> _pollSubscription() async {
+    if (_pollingSubscription || !mounted) return;
+    _pollingSubscription = true;
+    final previous = _washFuture;
+    try {
+      final fresh = await _loadWash();
+      if (mounted && identical(previous, _washFuture)) {
+        setState(() => _washFuture = Future.value(fresh));
+      }
+    } catch (_) {
+      // Preserve current dashboard during a temporary network failure.
+    } finally {
+      _pollingSubscription = false;
+    }
+  }
+
+  Future<void> _openSubscription(Map<String, dynamic> wash) async {
+    if (widget.isStaff) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => OwnerSubscriptionPage(client:widget.client, washId:wash['id'].toString()),
+    ));
+    if (mounted) await _refreshWash();
+  }
+
+  Widget? _subscriptionSettings(Map<String, dynamic> wash) =>
+      !widget.isStaff && _tab == 3
+          ? SubscriptionStatusTile(client:widget.client, washId:wash['id'].toString(), onOpen:()=>_openSubscription(wash))
+          : null;
 
   Stream<List<Map<String, dynamic>>> _createTicketsStream(String washId) =>
       widget.client
@@ -326,14 +356,13 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text(
-              context.l10n.text(
-                trialExpiryInvalid
-                    ? 'trial_expiry_missing'
-                    : 'subscription_frozen',
-              ),
-              textAlign: TextAlign.center,
-            ),
+            child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(context.l10n.text(trialExpiryInvalid ? 'trial_expiry_missing' : 'subscription_frozen'), textAlign: TextAlign.center),
+              if (!widget.isStaff) ...[
+                const SizedBox(height:16),
+                FilledButton(onPressed:()=>_openSubscription(wash),child:Text(context.l10n.text('sub_activate'))),
+              ],
+            ])),
           ),
         ),
       );
@@ -432,9 +461,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     ),
                     actions: [
                       TextButton(
-                        onPressed: _refreshWash,
+                        onPressed: widget.isStaff ? _refreshWash : () => _openSubscription(wash),
                         child: Text(
-                          context.l10n.text('refresh'),
+                          context.l10n.text(widget.isStaff ? 'refresh' : 'sub_activate'),
                           style: const TextStyle(color: Colors.white),
                         ),
                       ),
@@ -462,7 +491,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 Expanded(
                   child: snapshot.hasError && queue == null
                       ? (_tab == 3
-                          ? AccountSettingsPanel(client: widget.client, onBusinessSettings: () => _openSettings(wash))
+                          ? AccountSettingsPanel(client: widget.client, onBusinessSettings: () => _openSettings(wash), businessExtra: _subscriptionSettings(wash))
                           : _OwnerError(
                             error: snapshot.error!,
                             onRetry: () => _retryTickets(washId),
@@ -485,7 +514,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                               onChangeStatus: _advance,
                             ),
                             CashReportsTab(client: widget.client, wash: wash, canManageCash: !widget.isStaff, visible: _tab == 2),
-                            AccountSettingsPanel(client: widget.client, onBusinessSettings: () => _openSettings(wash)),
+                            AccountSettingsPanel(client: widget.client, onBusinessSettings: () => _openSettings(wash), businessExtra: _subscriptionSettings(wash)),
                           ],
                         ),
                 ),
