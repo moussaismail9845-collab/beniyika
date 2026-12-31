@@ -33,9 +33,11 @@ class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
   }
 
   void _focusChanged() {
-    if (mounted) setState(() {
-      _showChoices = _focus.hasFocus && widget.controller.text.trim().isNotEmpty;
-    });
+    if (mounted) {
+      setState(() {
+        _showChoices = _focus.hasFocus && widget.controller.text.trim().isNotEmpty;
+      });
+    }
   }
 
   void _select(String value) {
