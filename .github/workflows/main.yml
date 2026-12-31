@@ -12,6 +12,7 @@ jobs:
           channel: 'stable'
       - run: flutter pub get
       - run: flutter build web --release --base-href "/beniyika/" --no-web-resources-cdn
+      - run: python3 tools/prepare_web_release.py build/web "$GITHUB_SHA"
       - uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
