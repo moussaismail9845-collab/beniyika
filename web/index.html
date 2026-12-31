@@ -20,7 +20,7 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="theme-color" content="#0066FF">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Beni Yıka — منصة خدمات الغسيل.">
+  <meta name="description" content="OtoWash — منصة خدمات الغسيل.">
 
   <!--
     Uncomment the tag below to lay the app out underneath the parts of the
@@ -37,19 +37,31 @@
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="Beni Yıka">
+  <meta name="apple-mobile-web-app-title" content="OtoWash">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>Beni Yıka</title>
+  <title>OtoWash</title>
   <link rel="manifest" href="manifest.json">
+  <script src="pwa_install.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistrations().then((registrations) =>
         Promise.all(
-          registrations.map((registration) => registration.unregister()),
+          registrations.filter((registration) => {
+            const appScope = new URL('.', document.baseURI).href;
+            const oldWorker = new URL('flutter_service_worker.js', appScope);
+            const workers = [registration.active, registration.waiting,
+              registration.installing].filter(Boolean);
+            return registration.scope === appScope && workers.length > 0 &&
+              workers.every((worker) => {
+                const script = new URL(worker.scriptURL);
+                return script.origin === oldWorker.origin &&
+                  script.pathname === oldWorker.pathname;
+              });
+          }).map((registration) => registration.unregister()),
         ),
       ).catch((error) => {
         console.error('Could not unregister old service workers:', error);
@@ -66,22 +78,6 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script>
-    let deferredInstallPrompt;
-    window.addEventListener('beforeinstallprompt', (event) => {
-      event.preventDefault();
-      deferredInstallPrompt = event;
-    });
-
-    window.triggerPwaInstall = async () => {
-      if (!deferredInstallPrompt) return false;
-      const prompt = deferredInstallPrompt;
-      deferredInstallPrompt = undefined;
-      await prompt.prompt();
-      const choice = await prompt.userChoice;
-      return choice.outcome === 'accepted';
-    };
-  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="OtoWash">
+  <rect width="512" height="512" fill="#102A43"/>
+  <!-- All foreground artwork stays within the maskable icon's central safe circle. -->
+  <path d="M256 76 C245 93 218 119 218 144
+           C218 165 235 183 256 183 C277 183 294 165 294 144
+           C294 119 267 93 256 76Z" fill="#36D6F4"/>
+  <path d="M222 147 C224 160 234 171 247 173" fill="none"
+        stroke="#C5F7FF" stroke-width="7" stroke-linecap="round"/>
+  <!-- Roof, body and wheels: a clean frontal vehicle silhouette. -->
+  <path d="M172 259 L194 220 Q201 207 216 205
+           Q256 199 296 205 Q311 207 318 220 L340 259
+           Q354 264 361 278 L371 300 V337 Q371 352 356 352
+           H349 V371 Q349 381 339 381 H318 Q308 381 308 371 V352
+           H204 V371 Q204 381 194 381 H173 Q163 381 163 371 V352
+           H156 Q141 352 141 337 V300 L151 278 Q158 264 172 259Z"
+        fill="#FFFFFF"/>
+  <path d="M191 257 L209 226 Q211 221 218 220
+           Q256 215 294 220 Q301 221 303 226 L321 257Z"
+        fill="#102A43"/>
+  <!-- Simple headlights and lower grille, large enough to read at launcher sizes. -->
+  <rect x="162" y="289" width="45" height="16" rx="8" fill="#36D6F4"/>
+  <rect x="305" y="289" width="45" height="16" rx="8" fill="#36D6F4"/>
+  <rect x="218" y="317" width="76" height="13" rx="6.5" fill="#102A43"/>
+</svg>

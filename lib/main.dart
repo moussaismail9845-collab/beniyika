@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart' as fl;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_localizations.dart';
+import 'pwa_install.dart';
 import 'app_language.dart';
 import 'admin_dashboard.dart';
 import 'customer_dashboard.dart';
@@ -54,7 +55,7 @@ class MyApp extends StatelessWidget {
             ? 'Cairo'
             : 'Montserrat';
         return MaterialApp(
-          title: 'Beni Yıka',
+          title: 'OtoWash',
           locale: locale,
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: [
@@ -541,6 +542,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 : l10n.text('login_subtitle'),
             style: const TextStyle(color: dashboardMuted, fontSize: 16),
           ),
+          const PwaInstallAction(showLabel: true),
           const SizedBox(height: 26),
           Form(
             key: _formKey,
@@ -1020,7 +1022,7 @@ class _BrandMark extends StatelessWidget {
         ),
         const SizedBox(width: 11),
         Text(
-          'Beni Yıka',
+          'OtoWash',
           style: TextStyle(
             color: dark ? _ink : Colors.white,
             fontSize: 22,
@@ -1118,7 +1120,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       'customer' => CustomerDashboard(client: widget.client, user: widget.user),
       _ => Scaffold(
         appBar: AppBar(
-          title: const Text('Beni Yıka'),
+          title: const Text('OtoWash'),
           actions: const [LanguageSwitcher()],
         ),
         body: WashDoodleBackground(

@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_language.dart';
 import 'app_localizations.dart';
+import 'pwa_install.dart';
 import 'dashboard_common.dart';
 import 'workflow_widgets.dart';
 
@@ -611,6 +612,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             onPressed: _locating ? null : _detectLocation,
             icon: const Icon(Icons.my_location),
           ),
+          const PwaInstallAction(),
           const LanguageSwitcher(),
           ChangePasswordAction(client: widget.client),
           IconButton(

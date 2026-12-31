@@ -1,11 +1,11 @@
 {
-    "name": "Beni Yıka",
-    "short_name": "Beni Yıka",
+    "name": "OtoWash",
+    "short_name": "OtoWash",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FFFFFF",
     "theme_color": "#0066FF",
-    "description": "Beni Yıka — منصة خدمات الغسيل.",
+    "description": "OtoWash — منصة خدمات الغسيل.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

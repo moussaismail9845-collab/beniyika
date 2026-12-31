@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_localizations.dart';
+import 'pwa_install.dart';
 import 'app_language.dart';
 import 'dashboard_common.dart';
 import 'workflow_widgets.dart';
@@ -184,7 +185,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             !snapshot.hasData) {
           return Scaffold(
             appBar: AppBar(
-              title: const Text('Beni Yıka'),
+              title: const Text('OtoWash'),
               actions: [
                 ChangePasswordAction(client: widget.client),
                 IconButton(
@@ -285,7 +286,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Center(
                     child: WashNameBanner(
-                      name: washName.isEmpty ? 'Beni Yıka' : washName,
+                      name: washName.isEmpty ? 'OtoWash' : washName,
                     ),
                   ),
                 ),
@@ -306,6 +307,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 onPressed: () => _openSettings(wash),
                 icon: const Icon(Icons.settings_outlined),
               ),
+              const PwaInstallAction(),
               const LanguageSwitcher(),
               ChangePasswordAction(client: widget.client),
               IconButton(
@@ -762,7 +764,7 @@ class _WashSetupFormState extends State<_WashSetupForm> {
     if (widget.isStaff) {
       return Scaffold(
         appBar: AppBar(
-          title: const Text('Beni Yıka'),
+          title: const Text('OtoWash'),
           actions: [
             ChangePasswordAction(client: widget.client),
             IconButton(
@@ -1246,7 +1248,7 @@ class _ActiveBoardState extends State<_ActiveBoard> {
           ticket['customer_phone']?.toString() ?? '',
           digitalInvoiceMessage(
             dashboardContext.l10n,
-            washName: wash['name']?.toString() ?? 'Beni Yıka',
+            washName: wash['name']?.toString() ?? 'OtoWash',
             customerName: ticket['customer_name']?.toString() ?? '',
             plate: ticket['plate_number']?.toString() ?? '—',
             serviceName: ticketServiceLabel(ticket),
@@ -1424,7 +1426,7 @@ class _OwnerError extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Beni Yıka'),
+      title: const Text('OtoWash'),
       actions: [
         ChangePasswordAction(client: client),
         IconButton(
@@ -1656,7 +1658,7 @@ class _AppointmentsTab extends StatelessWidget {
           ticket['customer_phone']?.toString() ?? '',
           digitalInvoiceMessage(
             context.l10n,
-            washName: wash['name']?.toString() ?? 'Beni Yıka',
+            washName: wash['name']?.toString() ?? 'OtoWash',
             customerName: ticket['customer_name']?.toString() ?? '',
             plate: ticket['plate_number']?.toString() ?? '—',
             serviceName: ticketServiceLabel(ticket),
