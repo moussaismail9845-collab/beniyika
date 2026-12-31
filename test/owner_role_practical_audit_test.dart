@@ -6,6 +6,7 @@ import 'package:beniyika/app_localizations.dart';
 import 'package:beniyika/oto_theme.dart';
 import 'package:beniyika/owner_dashboard.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_localizations/flutter_localizations.dart' as fl;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -258,7 +259,7 @@ Future<SupabaseClient> _openOwner(WidgetTester tester,_Fixture fixture,ui.Locale
   expect(client.auth.currentUser?.id,_owner);
   await tester.pumpWidget(ui.MaterialApp(
     locale:locale,supportedLocales:AppLocalizations.supportedLocales,
-    localizationsDelegates:const [AppLocalizations.delegate,...ui.GlobalMaterialLocalizations.delegates],
+    localizationsDelegates:const [AppLocalizations.delegate,...ui.GlobalMaterialLocalizations.delegates,fl.GlobalWidgetsLocalizations.delegate],
     theme:buildOtoWashTheme(locale.languageCode=='ar'?'Cairo':'Montserrat'),
     home:OwnerDashboard(client:client,user:client.auth.currentUser!),
   ));
@@ -310,7 +311,7 @@ void main() {
         final phone=find.byKey(const ui.ValueKey('owner_walkin_customer_phone'));
         final price=find.byKey(const ui.ValueKey('owner_walkin_price'));
         expect(plate,findsOneWidget);
-        final plateField=tester.widget<ui.TextFormField>(plate);
+        final plateField=tester.widget<ui.TextField>(find.descendant(of:plate,matching:find.byType(ui.TextField)));
         // Gap measurement: current deployed field doesn't autofocus.
         expect(plateField.focusNode?.hasFocus,false);
         ui.debugPrint('AUDIT ${locale.languageCode}: plate is not focused when Add opens (observed extra tap)');
