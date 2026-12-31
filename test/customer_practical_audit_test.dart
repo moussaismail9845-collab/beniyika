@@ -274,7 +274,7 @@ void main() {
       for(var frame=0;frame<30 && tracking.evaluate().isEmpty;frame++) {
         await tester.pump(const Duration(milliseconds:100));
       }
-      expect(tracking,findsOneWidget,reason:'Booking requests: ${fixture.requests.where((r)=>r[\'path\']==\'wash_tickets\').toList()}');
+      expect(tracking,findsOneWidget,reason:'Booking requests: ${fixture.requests.where((r)=>r['path']=='wash_tickets').toList()}');
       await tester.pump(const Duration(milliseconds:350));
       expect(fixture.inserted,hasLength(1));
       final booking=fixture.inserted.single;
