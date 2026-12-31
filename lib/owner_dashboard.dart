@@ -225,7 +225,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     try {
       final fresh = await _loadWash();
       if (mounted && identical(previous, _washFuture)) {
-        setState(() => _washFuture = Future.value(fresh));
+        setState(() { _washFuture = Future.value(fresh); });
       }
     } catch (_) {
       // Preserve current dashboard during a temporary network failure.
