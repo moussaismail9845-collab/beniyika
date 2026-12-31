@@ -234,7 +234,8 @@ void main() {
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(body: VehicleIdentityField(controller:controller, onSelected:(v) => chosen=v)),
     ));
-    final field = find.byType(flutter.EditableText);
+    await tester.pumpAndSettle();
+    final field = find.byKey(const flutter.ValueKey('vehicle_identity_input'));
     expect(field, findsOneWidget);
     await tester.tap(field);
     await tester.enterText(field, 'Toyota co');

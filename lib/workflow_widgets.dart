@@ -24,60 +24,83 @@ class VehicleIdentityField extends StatefulWidget {
 
 class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
   final _focus = FocusNode();
+  bool _showChoices = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_focusChanged);
+  }
+
+  void _focusChanged() {
+    if (mounted) setState(() {
+      _showChoices = _focus.hasFocus && widget.controller.text.trim().isNotEmpty;
+    });
+  }
+
+  void _select(String value) {
+    widget.controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    widget.onSelected(value);
+    setState(() => _showChoices = carModelsByBrand.containsKey(value));
+  }
 
   @override
   void dispose() {
+    _focus.removeListener(_focusChanged);
     _focus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) => RawAutocomplete<String>(
-        textEditingController: widget.controller,
-        focusNode: _focus,
-        optionsBuilder: (value) => carBrandModelOptions(value.text),
-        onSelected: widget.onSelected,
-        fieldViewBuilder: (context, controller, focus, submit) => TextField(
-          controller: controller,
-          focusNode: focus,
+    final choices = _showChoices && _focus.hasFocus
+        ? carBrandModelOptions(widget.controller.text).toList()
+        : const <String>[];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const ValueKey('vehicle_identity_input'),
+          controller: widget.controller,
+          focusNode: _focus,
           textCapitalization: TextCapitalization.words,
           textInputAction: TextInputAction.next,
-          onSubmitted: (_) => submit(),
+          onChanged: (_) => setState(() => _showChoices = true),
+          onSubmitted: (value) {
+            widget.onSelected(value);
+            setState(() => _showChoices = false);
+            FocusScope.of(context).nextFocus();
+          },
           decoration: InputDecoration(
             labelText: context.l10n.text('car_brand_model'),
             prefixIcon: const Icon(Icons.directions_car_outlined),
           ),
         ),
-        optionsViewBuilder: (context, select, options) {
-          final rows = options.toList();
-          return Align(
-            alignment: AlignmentDirectional.topStart,
-            child: Material(
-              elevation: 6,
+        if (choices.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(top: 4),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: dashboardMuted.withValues(alpha: 0.25)),
               borderRadius: BorderRadius.circular(12),
-              clipBehavior: Clip.antiAlias,
-              child: SizedBox(
-                width: constraints.maxWidth,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 210),
-                  child: ListView.builder(
-                    padding: EdgeInsets.zero,
-                    shrinkWrap: true,
-                    itemCount: rows.length,
-                    itemBuilder: (context, index) => ListTile(
-                      dense: true,
-                      title: Text(rows[index]),
-                      onTap: () => select(rows[index]),
-                    ),
-                  ),
-                ),
+            ),
+            constraints: const BoxConstraints(maxHeight: 200),
+            child: ListView.builder(
+              primary: false,
+              padding: EdgeInsets.zero,
+              shrinkWrap: true,
+              itemCount: choices.length,
+              itemBuilder: (context, index) => ListTile(
+                dense: true,
+                title: Text(choices[index]),
+                onTap: () => _select(choices[index]),
               ),
             ),
-          );
-        },
-      ),
+          ),
+      ],
     );
   }
 }
