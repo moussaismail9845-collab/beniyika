@@ -1429,7 +1429,7 @@ class AppLocalizations {
       'location_city_unknown':
           'Ville inconnue ; toutes les villes sont affichées.',
       'location_city_unknown_short': 'Ville introuvable.',
-      'subscription_expires_in': 'L'essai se termine dans {days} jours',
+      'subscription_expires_in': 'L\'essai se termine dans {days} jours',
       'subscription_expired': 'Abonnement expiré',
       'delete_wash': 'Supprimer le lavage',
       'confirm_delete_wash': 'Êtes-vous sûr ? Cette action est irréversible.',
