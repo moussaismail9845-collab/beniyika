@@ -11,12 +11,13 @@ import 'admin_dashboard.dart';
 import 'customer_dashboard.dart';
 import 'dashboard_common.dart';
 import 'owner_dashboard.dart';
+import 'oto_theme.dart';
 
 const _supabaseUrl = 'https://tpxdqwaftkvkibesglqw.supabase.co';
 const _supabaseKey = 'sb_publishable_Y2ppf6tn3MZm-kAkWJl4Gg_fkFoC2Ei';
 const passwordRecoveryRedirectUrl =
     'https://moussaismail9845-collab.github.io/beniyika/';
-const _ink = dashboardNavy;
+const _ink = dashboardText;
 const _gold = dashboardGold;
 const _requestTimeout = Duration(seconds: 20);
 const _profileQueryTimeout = Duration(seconds: 5);
@@ -72,242 +73,7 @@ class MyApp extends StatelessWidget {
             return const Locale('tr');
           },
           debugShowCheckedModeBanner: false,
-          theme: ThemeData(
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: dashboardNavy,
-              primary: dashboardNavy,
-              onPrimary: Colors.white,
-              secondary: dashboardGreen,
-              onSecondary: Colors.white,
-              tertiary: dashboardBlue,
-              onTertiary: Colors.white,
-              surface: Colors.white,
-              onSurface: dashboardNavy,
-              error: dashboardDebtRed,
-              onError: Colors.white,
-            ),
-            scaffoldBackgroundColor: dashboardSand,
-            fontFamily: fontFamily,
-            textTheme:
-                TextTheme(
-                  displayLarge: const TextStyle(
-                    fontSize: 38,
-                    fontWeight: FontWeight.w800,
-                  ),
-                  headlineLarge: const TextStyle(
-                    fontSize: 32,
-                    fontWeight: FontWeight.w800,
-                  ),
-                  headlineMedium: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w800,
-                  ),
-                  headlineSmall: const TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.w800,
-                  ),
-                  titleLarge: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                  ),
-                  titleMedium: const TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  titleSmall: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  bodyLarge: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  bodyMedium: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  bodySmall: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  labelLarge: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  labelMedium: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  labelSmall: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ).apply(
-                  fontFamily: fontFamily,
-                  bodyColor: dashboardNavy,
-                  displayColor: dashboardNavy,
-                ),
-            appBarTheme: AppBarTheme(
-              backgroundColor: dashboardNavy,
-              foregroundColor: Colors.white,
-              surfaceTintColor: Colors.transparent,
-              titleTextStyle: TextStyle(
-                fontFamily: fontFamily,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
-            ),
-            cardTheme: CardThemeData(
-              color: Colors.white,
-              surfaceTintColor: Colors.transparent,
-              elevation: 2,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-              ),
-            ),
-            inputDecorationTheme: InputDecorationTheme(
-              filled: true,
-              fillColor: Colors.white,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 12,
-              ),
-              labelStyle: const TextStyle(
-                color: dashboardNavy,
-                fontWeight: FontWeight.w700,
-              ),
-              hintStyle: const TextStyle(color: dashboardMuted),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: dashboardMuted, width: 1),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: dashboardMuted, width: 1),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(
-                  color: dashboardGreen,
-                  width: 2,
-                ),
-              ),
-              errorStyle: const TextStyle(
-                color: dashboardDebtRed,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            filledButtonTheme: FilledButtonThemeData(
-              style: FilledButton.styleFrom(
-                backgroundColor: dashboardNavy,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(48, 48),
-                animationDuration: const Duration(milliseconds: 170),
-                overlayColor: dashboardGreen.withValues(alpha: 0.22),
-                textStyle: TextStyle(
-                  fontFamily: fontFamily,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            elevatedButtonTheme: ElevatedButtonThemeData(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: dashboardBlue,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(48, 48),
-                animationDuration: const Duration(milliseconds: 170),
-                overlayColor: dashboardGreen.withValues(alpha: 0.22),
-                textStyle: TextStyle(
-                  fontFamily: fontFamily,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            outlinedButtonTheme: OutlinedButtonThemeData(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: dashboardNavy,
-                side: const BorderSide(color: dashboardBlue, width: 1.5),
-                minimumSize: const Size(48, 48),
-                animationDuration: const Duration(milliseconds: 170),
-                overlayColor: dashboardGreen.withValues(alpha: 0.14),
-                textStyle: TextStyle(
-                  fontFamily: fontFamily,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            textButtonTheme: TextButtonThemeData(
-              style: TextButton.styleFrom(
-                foregroundColor: dashboardNavy,
-                minimumSize: const Size(48, 48),
-                animationDuration: const Duration(milliseconds: 170),
-                overlayColor: dashboardGreen.withValues(alpha: 0.14),
-                textStyle: TextStyle(
-                  fontFamily: fontFamily,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            floatingActionButtonTheme: const FloatingActionButtonThemeData(
-              backgroundColor: dashboardGold,
-              foregroundColor: dashboardNavy,
-            ),
-            navigationBarTheme: NavigationBarThemeData(
-              backgroundColor: dashboardNavy,
-              indicatorColor: dashboardGold,
-              labelTextStyle: WidgetStatePropertyAll(
-                TextStyle(
-                  fontFamily: fontFamily,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-              iconTheme: WidgetStateProperty.resolveWith(
-                (states) => IconThemeData(
-                  color: states.contains(WidgetState.selected)
-                      ? dashboardNavy
-                      : Colors.white,
-                  size: 24,
-                ),
-              ),
-            ),
-            dialogTheme: DialogThemeData(
-              backgroundColor: Colors.white,
-              surfaceTintColor: Colors.transparent,
-              titleTextStyle: TextStyle(
-                fontFamily: fontFamily,
-                color: dashboardNavy,
-                fontSize: 23,
-                fontWeight: FontWeight.w800,
-              ),
-              contentTextStyle: TextStyle(
-                fontFamily: fontFamily,
-                color: dashboardNavy,
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            snackBarTheme: SnackBarThemeData(
-              backgroundColor: dashboardNavy,
-              contentTextStyle: TextStyle(
-                fontFamily: fontFamily,
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            progressIndicatorTheme: const ProgressIndicatorThemeData(
-              color: dashboardBlue,
-            ),
-            dividerColor: dashboardBlue,
-            useMaterial3: true,
-          ),
+          theme: buildOtoWashTheme(fontFamily),
           home: Uri.base.queryParameters['track']?.isNotEmpty == true
               ? PublicTrackingScreen(
                   client: client,
@@ -458,7 +224,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 children: [
                   SingleChildScrollView(
                     padding: EdgeInsets.symmetric(
-                      horizontal: wide ? 32 : 20,
+                      horizontal: wide ? 32 : 12,
                       vertical: wide ? 64 : 56,
                     ),
                     child: Center(
@@ -467,11 +233,12 @@ class _AuthScreenState extends State<AuthScreen> {
                         child: Container(
                           clipBehavior: Clip.antiAlias,
                           decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(28),
+                            color: dashboardPanel,
+                            border: Border.all(color: dashboardOutline),
+                            borderRadius: BorderRadius.circular(20),
                             boxShadow: const [
                               BoxShadow(
-                                color: Color(0x14102A43),
+                                color: Color(0x33000000),
                                 blurRadius: 40,
                                 offset: Offset(0, 18),
                               ),
@@ -523,7 +290,7 @@ class _AuthScreenState extends State<AuthScreen> {
   Widget _buildForm() {
     final l10n = context.l10n;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(32, 34, 32, 34),
+      padding: const EdgeInsets.fromLTRB(22, 26, 22, 26),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -650,7 +417,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(54),
                     backgroundColor: _gold,
-                    foregroundColor: _ink,
+                    foregroundColor: dashboardNavy,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -661,7 +428,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           width: 22,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: dashboardBlue,
                           ),
                         )
                       : Text(
@@ -879,16 +646,16 @@ class _RoleOption extends StatelessWidget {
           duration: const Duration(milliseconds: 160),
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
           decoration: BoxDecoration(
-            color: selected ? const Color(0xFFFFF2D1) : Colors.white,
+            color: selected ? dashboardPanelRaised : dashboardPanel,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: selected ? dashboardGoldText : dashboardMuted,
+              color: selected ? dashboardGold : dashboardOutline,
               width: selected ? 1.5 : 1,
             ),
           ),
           child: Column(
             children: [
-              Icon(icon, size: 24, color: selected ? dashboardGoldText : _ink),
+              Icon(icon, size: 24, color: selected ? dashboardGold : dashboardBlue),
               const SizedBox(height: 5),
               Text(
                 title,
@@ -935,7 +702,7 @@ class _WelcomePanel extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
-          colors: [dashboardNavy, Color(0xFF244563)],
+          colors: [dashboardNavy, dashboardGlow],
         ),
       ),
       child: Column(
@@ -1011,12 +778,13 @@ class _BrandMark extends StatelessWidget {
           height: 42,
           width: 42,
           decoration: BoxDecoration(
-            color: dark ? const Color(0xFFFFF2D1) : Colors.white,
+            color: dashboardPanelRaised,
+            border: Border.all(color: dashboardBlue),
             borderRadius: BorderRadius.circular(14),
           ),
           child: Icon(
             Icons.water_drop_rounded,
-            color: dashboardGoldText,
+            color: dashboardBlue,
             size: 24,
           ),
         ),

@@ -882,8 +882,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                 OutlinedButton.icon(
                   onPressed: () => _inquire(ticket),
                   style: OutlinedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: dashboardNavy,
+                    backgroundColor: dashboardPanelRaised,
+                    foregroundColor: dashboardText,
                   ),
                   icon: const Icon(Icons.chat_bubble_outline),
                   label: Text(context.l10n.text('inquire_add_note')),
@@ -905,6 +905,28 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       ),
     );
   }
+
+  Widget _washStatusBadge(IconData icon, String label, Color color) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: dashboardPanelRaised,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 17),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                style: const TextStyle(color: dashboardText, fontSize: 14),
+              ),
+            ),
+          ],
+        ),
+      );
 
   Widget _washCard(Map<String, dynamic> wash) {
     final id = wash['id'].toString();
@@ -953,35 +975,34 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                   onPressed: () => _toggleFavorite(wash),
                   icon: Icon(
                     favorite ? Icons.favorite : Icons.favorite_border,
-                    color: favorite ? Colors.red : null,
+                    color: favorite ? dashboardDanger : null,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            Row(
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
               children: [
-                Icon(
+                _washStatusBadge(
                   wash['is_open'] == true
                       ? Icons.check_circle
                       : Icons.cancel_outlined,
-                  size: 18,
-                  color: wash['is_open'] == true ? Colors.green : Colors.red,
+                  context.l10n.text(wash['is_open'] == true ? 'open' : 'closed'),
+                  wash['is_open'] == true ? dashboardSuccess : dashboardDanger,
                 ),
-                const SizedBox(width: 5),
-                Text(
-                  context.l10n.text(
-                    wash['is_open'] == true ? 'open' : 'closed',
+                if (wash['is_busy'] == true)
+                  _washStatusBadge(
+                    Icons.hourglass_bottom,
+                    context.l10n.text('busy'),
+                    dashboardGold,
                   ),
+                _washStatusBadge(
+                  Icons.star,
+                  '${wash['rating'] ?? '—'} (${wash['rating_count'] ?? 0})',
+                  dashboardGold,
                 ),
-                if (wash['is_busy'] == true) ...[
-                  const SizedBox(width: 10),
-                  const Icon(Icons.hourglass_bottom, size: 17),
-                  Text(context.l10n.text('busy')),
-                ],
-                const Spacer(),
-                const Icon(Icons.star, color: Colors.amber, size: 18),
-                Text('${wash['rating'] ?? '—'} (${wash['rating_count'] ?? 0})'),
               ],
             ),
             if (wash['loyalty_offer']?.toString().isNotEmpty == true)
@@ -1004,13 +1025,12 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                   ),
                 ),
               ),
-            const SizedBox(height: 8),
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 4,
+            const Divider(height: 24),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                IconButton(
-                  tooltip: context.l10n.text('call'),
+                Expanded(child: OutlinedButton.icon(
+                  label: Text(context.l10n.text('call'), textAlign: TextAlign.center),
                   onPressed: () {
                     final phone = wash['phone']?.toString() ?? '';
                     if (phone.isNotEmpty) {
@@ -1018,9 +1038,10 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                     }
                   },
                   icon: const Icon(Icons.call_outlined),
-                ),
-                IconButton(
-                  tooltip: context.l10n.text('directions'),
+                )),
+                const SizedBox(width: 8),
+                Expanded(child: OutlinedButton.icon(
+                  label: Text(context.l10n.text('directions'), textAlign: TextAlign.center),
                   onPressed: () {
                     final latitude =
                         wash['latitude'] ?? wash['lat'] ?? wash['location_lat'];
@@ -1044,13 +1065,17 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                     );
                   },
                   icon: const Icon(Icons.directions_outlined),
-                ),
-                FilledButton.icon(
+                )),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
                   onPressed: wash['is_open'] == true && !_booking ? () => _book(wash) : null,
                   icon: _booking ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.event_available),
                   label: Text(context.l10n.text('book')),
                 ),
-              ],
             ),
           ],
         ),
@@ -1876,8 +1901,8 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
               OutlinedButton.icon(
                 onPressed: () => _sendInquiry(ticket),
                 style: OutlinedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: dashboardNavy,
+                  backgroundColor: dashboardPanelRaised,
+                  foregroundColor: dashboardText,
                 ),
                 icon: const Icon(Icons.chat),
                 label: Text(context.l10n.text('inquire_add_note')),
@@ -1898,8 +1923,8 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
                         Uri(scheme: 'tel', path: phone),
                       ),
                       style: OutlinedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: dashboardNavy,
+                        backgroundColor: dashboardPanelRaised,
+                        foregroundColor: dashboardText,
                       ),
                       icon: const Icon(Icons.call),
                       label: Text(context.l10n.text('call')),

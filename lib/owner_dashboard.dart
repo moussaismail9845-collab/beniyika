@@ -1083,7 +1083,6 @@ class _ActiveBoardState extends State<_ActiveBoard> {
                         context,
                         title: context.l10n.text(status),
                         status: status,
-                        color: ticketStatusColor(status),
                         width: width,
                         rows: rowsFor(status),
                       ),
@@ -1103,20 +1102,32 @@ class _ActiveBoardState extends State<_ActiveBoard> {
                               child: ChoiceChip(
                                 label: SizedBox(
                                   width: double.infinity,
+                                  height: 48,
                                   child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text('${rowsFor(status).length}',
                                         style: TextStyle(fontWeight: FontWeight.w800,
-                                          color: ticketStatusColor(status))),
+                                          color: ticketStatusForeground(status))),
                                       Text(context.l10n.text(status),
                                         textAlign: TextAlign.center,
-                                        maxLines: 1,
+                                        maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(fontSize: 12)),
                                     ],
                                   ),
                                 ),
+                                backgroundColor: dashboardPanel,
+                                selectedColor: dashboardPanelRaised,
+                                side: BorderSide(
+                                  color: _stage == status ? dashboardGold : dashboardControlOutline,
+                                  width: _stage == status ? 1.5 : 1,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                labelPadding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
                                 showCheckmark: false,
                                 selected: _stage == status,
                                 onSelected: (_) => setState(() => _stage = status),
@@ -1129,7 +1140,7 @@ class _ActiveBoardState extends State<_ActiveBoard> {
                   Expanded(
                     child: _stageColumn(
                       context, title: context.l10n.text(_stage), status: _stage,
-                      color: ticketStatusColor(_stage), width: constraints.maxWidth,
+                      width: constraints.maxWidth,
                       rows: rowsFor(_stage),
                     ),
                   ),
@@ -1146,7 +1157,6 @@ class _ActiveBoardState extends State<_ActiveBoard> {
     BuildContext context, {
     required String title,
     required String status,
-    required Color color,
     required double width,
     required List<Map<String, dynamic>> rows,
   }) {
@@ -1161,13 +1171,13 @@ class _ActiveBoardState extends State<_ActiveBoard> {
                 Expanded(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
+                    alignment: AlignmentDirectional.centerStart,
                     child: Text(
                       title,
                       maxLines: 1,
                       softWrap: false,
                       style: TextStyle(
-                        color: color,
+                        color: ticketStatusForeground(status),
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -1453,7 +1463,8 @@ class _TicketCard extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(9),
         decoration: BoxDecoration(
-          color: ticketStatusColor(status),
+          color: dashboardPanel,
+          border: Border.all(color: ticketStatusForeground(status).withValues(alpha: .7)),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
@@ -1517,7 +1528,6 @@ class _TicketCard extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: WorkflowActionButton(
-                  outlined: true,
                   action: quickAction,
                   label: context.l10n.text(status == 'waiting' ? 'start_wash' : 'ready'),
                   icon: status == 'waiting' ? Icons.play_arrow : Icons.check,
