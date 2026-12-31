@@ -261,7 +261,7 @@ Future<SupabaseClient> _openOwner(WidgetTester tester,_Fixture fixture,ui.Locale
     locale:locale,supportedLocales:AppLocalizations.supportedLocales,
     localizationsDelegates:const [AppLocalizations.delegate,...ui.GlobalMaterialLocalizations.delegates,fl.GlobalWidgetsLocalizations.delegate],
     theme:buildOtoWashTheme(locale.languageCode=='ar'?'Cairo':'Montserrat'),
-    home:OwnerDashboard(client:client,user:client.auth.currentUser!),
+    home:ui.Builder(builder:(context)=>ui.MediaQuery(data:ui.MediaQuery.of(context).copyWith(disableAnimations:true),child:OwnerDashboard(client:client,user:client.auth.currentUser!))),
   ));
   await tester.pumpAndSettle();
   return client;
