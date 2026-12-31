@@ -155,6 +155,22 @@ const ownerWashSelectColumns =
     'is_busy,staff_perms,subscription_plan,subscription_status,trial_ends_at,'
     'loyalty_offer,loyalty_target,custom_debt_msg,custom_ready_msg';
 
+/// Decodes the authorized dashboard RPC response, retaining exactly the
+/// documented dashboard columns. No direct wash-table read is needed.
+Map<String, dynamic>? ownerWashDashboardRow(Object? response) {
+  if (response is! List) {
+    throw StateError('Invalid wash dashboard response.');
+  }
+  if (response.isEmpty) return null;
+  if (response.length != 1 || response.single is! Map) {
+    throw StateError('Expected a single wash dashboard.');
+  }
+  final row = Map<String, dynamic>.from(response.single as Map);
+  return {
+    for (final column in ownerWashSelectColumns.split(',')) column: row[column],
+  };
+}
+
 /// Returns the human-readable subscription plan label. Only [monthly] and
 /// [annual] are accepted; a trial or unknown/missing plan reads as "not set".
 String subscriptionPlanLabel(
