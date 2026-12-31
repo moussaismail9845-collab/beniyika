@@ -623,6 +623,40 @@ Future<void> launchExternal(
   }
 }
 
+String? normalizedTrackingPhone(String raw) {
+  var value = raw.trim();
+  for (var digit = 0; digit < 10; digit++) {
+    value = value.replaceAll(String.fromCharCode(0x0660 + digit), '$digit')
+        .replaceAll(String.fromCharCode(0x06f0 + digit), '$digit');
+  }
+  value = value.replaceAll(RegExp(r'[\s().-]'), '');
+  if (!RegExp(r'^\+?\d+$').hasMatch(value)) return null;
+  String digits;
+  if (value.startsWith('+')) { digits = value.substring(1); }
+  else if (value.startsWith('00')) { digits = value.substring(2); }
+  else if (RegExp(r'^0[2-5]\d{9}$').hasMatch(value)) { digits = '90${value.substring(1)}'; }
+  else if (RegExp(r'^[2-5]\d{9}$').hasMatch(value)) { digits = '90$value'; }
+  else if (RegExp(r'^90[2-5]\d{9}$').hasMatch(value)) { digits = value; }
+  else { return null; }
+  return RegExp(r'^[1-9]\d{6,14}$').hasMatch(digits) ? digits : null;
+}
+
+Uri? trackingWhatsAppUri(AppLocalizations l10n, Map<String, dynamic> ticket) {
+  final digits = normalizedTrackingPhone(ticket['customer_phone']?.toString() ?? '');
+  final token = ticket['track_token']?.toString().trim() ?? '';
+  if (digits == null || !RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', caseSensitive: false).hasMatch(token)) {
+    return null;
+  }
+  final link = Uri.https('moussaismail9845-collab.github.io', '/beniyika/', {'track': token});
+  return Uri.https('wa.me', '/$digits', {'text': l10n.text('tracking_share_template').replaceAll('{link}',link.toString())});
+}
+
+Future<bool> tryOpenTrackingWhatsApp(Uri uri) async {
+  if (uri.scheme != 'https' || uri.host != 'wa.me') return false;
+  try { return await launchUrl(uri, mode: LaunchMode.externalApplication); }
+  catch (_) { return false; }
+}
+
 Future<void> launchWhatsApp(
   BuildContext context,
   String phone,

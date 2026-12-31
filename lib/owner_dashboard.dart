@@ -1208,6 +1208,8 @@ class _ActiveBoardState extends State<ActiveBoard> {
       // Vehicle loyalty data is optional; stage handling must still be available.
     }
     if (!context.mounted) return;
+    final trackingUri = trackingWhatsAppUri(context.l10n, ticket);
+    final trackingUser = client.auth.currentUser?.id;
     final points = int.tryParse('${vehicle?['loyalty_points'] ?? 0}') ?? 0;
     final target = int.tryParse('${wash['loyalty_target'] ?? 0}') ?? 0;
     await showModalBottomSheet<void>(
@@ -1275,6 +1277,20 @@ class _ActiveBoardState extends State<ActiveBoard> {
                   '${money(vehicle['total_debt'])}',
                 ),
               const SizedBox(height: 18),
+              if (trackingUri != null)
+                WorkflowActionButton(
+                  outlined: true,
+                  action: () async {
+                    if (trackingUser != null && client.auth.currentUser?.id == trackingUser) {
+                      final opened = await tryOpenTrackingWhatsApp(trackingUri);
+                      if (!opened && sheetContext.mounted) {
+                        ScaffoldMessenger.of(sheetContext).showSnackBar(SnackBar(content: Text(sheetContext.l10n.text('tracking_saved_retry'))));
+                      }
+                    }
+                  },
+                  icon: Icons.chat,
+                  label: sheetContext.l10n.text('share_tracking_whatsapp'),
+                ),
               if (status == 'waiting')
                 WorkflowActionButton(
                   action: () => advanceAndClose(sheetContext, 'washing'),
@@ -1377,7 +1393,7 @@ class _ActiveBoardState extends State<ActiveBoard> {
     final token = ticket['track_token']?.toString() ?? '';
     final link = token.isEmpty
         ? ''
-        : Uri.base.replace(queryParameters: {'track': token}).toString();
+        : Uri.https('moussaismail9845-collab.github.io', '/beniyika/', {'track': token}).toString();
     final custom =
         wash['custom_ready_msg']?.toString() ??
         context.l10n.text('ready_message_template');
@@ -2136,10 +2152,58 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
     }
   }
 
-  Future<void> _save() async {
-    if (_saving || !_formKey.currentState!.validate() || _duplicate) return;
-    _lookupDebounce?.cancel();
+  Future<Map<String, dynamic>?> _savedTrackingTicket(String? expectedUser) async {
+    final client = widget.client;
+    if (!mounted || expectedUser == null || client.auth.currentUser?.id != expectedUser) return null;
+    try {
+      final row = await client.from('wash_tickets').select('id,track_token,customer_phone')
+          .eq('wash_id', widget.wash['id']).eq('client_request_id', _requestId)
+          .maybeSingle().timeout(const Duration(seconds: 5));
+      if (!mounted || client.auth.currentUser?.id != expectedUser) return null;
+      return row;
+    } catch (_) { return null; }
+  }
+
+  Future<void> _finishRegistration({required bool queued, required bool shareTracking,
+    required String? expectedUser, Map<String, dynamic>? saved}) async {
+    if (!mounted) return;
+    final client = widget.client;
+    if (expectedUser != null && client.auth.currentUser?.id != expectedUser) return;
     final l10n = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    widget.onCreated();
+    unawaited(HapticFeedback.lightImpact());
+    var message = queued && saved == null ? l10n.offlineText('offline_saved_locally') : l10n.text('saved_successfully');
+    SnackBarAction? action;
+    if (shareTracking) {
+      final uri = saved == null ? null : trackingWhatsAppUri(l10n, saved);
+      if (uri == null || expectedUser == null) {
+        message = l10n.text(queued && saved == null ? 'tracking_after_sync' : 'tracking_saved_unavailable');
+      } else if (client.auth.currentUser?.id == expectedUser) {
+        final opened = await tryOpenTrackingWhatsApp(uri);
+        if (!mounted || client.auth.currentUser?.id != expectedUser) return;
+        if (!opened) {
+          message = l10n.text('tracking_saved_retry');
+          action = SnackBarAction(label: l10n.text('share_tracking_whatsapp'), onPressed: () async {
+            if (client.auth.currentUser?.id == expectedUser) await tryOpenTrackingWhatsApp(uri);
+          });
+        }
+      }
+    }
+    if (!mounted) return;
+    messenger.showSnackBar(SnackBar(content: Text(message), action: action));
+    Navigator.pop(context);
+  }
+
+  Future<void> _save({bool shareTracking = false}) async {
+    if (_saving || !_formKey.currentState!.validate() || _duplicate) return;
+    final l10n = context.l10n;
+    if (shareTracking && normalizedTrackingPhone(_customerPhone.text) == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.text('tracking_phone_needed'))));
+      return;
+    }
+    final expectedUser = widget.client.auth.currentUser?.id;
+    _lookupDebounce?.cancel();
     setState(() => _saving = true);
     try {
       final plate = _plate.text.trim().toUpperCase();
@@ -2171,13 +2235,14 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
         final now = DateTime.now().toUtc();
         payload['created_at'] = now.toIso8601String();
         await queue.enqueue(OwnerQueuedVehicle(payload: payload, queuedAt: now));
-        if (!mounted) return;
-        widget.onCreated();
-        unawaited(HapticFeedback.lightImpact());
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.offlineText('offline_saved_locally'))),
-        );
-        Navigator.pop(context);
+        Map<String, dynamic>? saved;
+        if (shareTracking) {
+          await queue.waitForRequestSync(_requestId);
+          if (!queue.connectionUnavailable && !queue.accessUnavailable) {
+            saved = await _savedTrackingTicket(expectedUser);
+          }
+        }
+        await _finishRegistration(queued: true, shareTracking: shareTracking, expectedUser: expectedUser, saved: saved);
         return;
       }
       final exists = await widget.client
@@ -2194,13 +2259,8 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
       }
       await widget.client.from('wash_tickets').insert(payload)
           .timeout(_initialRequestTimeout);
-      if (!mounted) return;
-      widget.onCreated();
-      unawaited(HapticFeedback.lightImpact());
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.text('saved_successfully'))),
-      );
-      Navigator.pop(context);
+      final saved = shareTracking ? await _savedTrackingTicket(expectedUser) : null;
+      await _finishRegistration(queued: false, shareTracking: shareTracking, expectedUser: expectedUser, saved: saved);
     } catch (error) {
       if (widget.offlineQueue != null) {
         if (mounted) {
@@ -2215,12 +2275,11 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
         return;
       }
       try {
-        final saved = await widget.client.from('wash_tickets').select('id')
+        final saved = await widget.client.from('wash_tickets').select(shareTracking ? 'id,track_token,customer_phone' : 'id')
             .eq('wash_id', widget.wash['id'])
             .eq('client_request_id', _requestId).maybeSingle().timeout(_initialRequestTimeout);
         if (mounted && saved != null) {
-          widget.onCreated();
-          Navigator.pop(context);
+          await _finishRegistration(queued: false, shareTracking: shareTracking, expectedUser: expectedUser, saved: saved);
           return;
         }
       } catch (_) {}
@@ -2390,20 +2449,17 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _customerName,
-                      decoration: InputDecoration(
-                        labelText: context.l10n.text('customer_name_optional'),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _customerPhone,
-                      keyboardType: TextInputType.phone,
-                      decoration: InputDecoration(
-                        labelText: context.l10n.text('customer_phone_optional'),
-                      ),
-                    ),
+                    LayoutBuilder(builder: (context, constraints) {
+                      final name = TextFormField(key: const ValueKey('owner_walkin_customer_name'), controller: _customerName,
+                        decoration: InputDecoration(labelText: context.l10n.text('customer_name_short_optional')));
+                      final phone = TextFormField(key: const ValueKey('owner_walkin_customer_phone'), controller: _customerPhone,
+                        keyboardType: TextInputType.phone,
+                        decoration: InputDecoration(labelText: context.l10n.text('customer_phone_short_optional')));
+                      final narrow = !constraints.maxWidth.isFinite || constraints.maxWidth < 260 || MediaQuery.textScalerOf(context).scale(14) > 21;
+                      return narrow
+                          ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [name, const SizedBox(height: 8), phone])
+                          : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: name), const SizedBox(width: 8), Expanded(child: phone)]);
+                    }),
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: _notes,
@@ -2421,15 +2477,28 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: _saving || _duplicate ? null : _save,
-                        icon: _saving
-                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                            : const Icon(Icons.check_circle_outline),
-                        label: Text(context.l10n.text('add_to_waiting')),
-                      ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _saving || _duplicate ? null : () => _save(),
+                          icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_circle_outline),
+                          label: Text(context.l10n.text('add_only')),
+                        ),
+                        const SizedBox(height: 4),
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: _customerPhone,
+                          builder: (context, value, _) {
+                            final valid = normalizedTrackingPhone(value.text) != null;
+                            return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                              OutlinedButton.icon(onPressed: _saving || _duplicate || !valid ? null : () => _save(shareTracking: true),
+                                icon: const Icon(Icons.chat), label: Text(context.l10n.text('add_and_tracking_whatsapp'))),
+                              if (!valid) Text(context.l10n.text('tracking_phone_needed'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+                            ]);
+                          },
+                        ),
+                      ],
                     ),
                   ),
                 ],
