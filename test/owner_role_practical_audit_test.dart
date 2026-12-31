@@ -125,6 +125,7 @@ class _Fixture {
   final sockets = <_MemorySocket>[];
   final writes = <Map<String, dynamic>>[];
   final unexpected = <String>[];
+  final requests = <String>[];
   late final List<Map<String, dynamic>> tickets = [
     _ticket('audit-wait','27WAIT111','waiting','Toyota Corolla'),
     _ticket('audit-wash-active','27WASH222','washing','Kia Sportage'),
@@ -195,6 +196,7 @@ class _Fixture {
   Future<http.Response> handle(http.Request request) async {
     if(request.url.host!=_host) throw StateError('Unexpected network host: ${request.url.host}');
     final path=request.url.path;
+    requests.add('${request.method} $path?${request.url.query}');
     if(path=='/auth/v1/token' && request.method=='POST') return _response(_session());
     if(path=='/rest/v1/rpc/get_owner_wash_dashboard') return _response([wash]);
     if(path=='/rest/v1/rpc/advance_ticket_status') {
@@ -251,6 +253,9 @@ class _Fixture {
       ),
     );
     await client.auth.signInWithPassword(email:'fixture@owner-audit.invalid',password:'fixture-only');
+    // The Supabase JSON worker is initialized asynchronously; allow it to
+    // finish in the real async zone before mounting fake-clock widgets.
+    await Future<void>.delayed(const Duration(milliseconds:150));
     return client;
   }
 }
@@ -265,7 +270,15 @@ Future<SupabaseClient> _openOwner(WidgetTester tester,_Fixture fixture,ui.Locale
     theme:buildOtoWashTheme(locale.languageCode=='ar'?'Cairo':'Montserrat'),
     home:ui.Builder(builder:(context)=>ui.MediaQuery(data:ui.MediaQuery.of(context).copyWith(disableAnimations:true),child:OwnerDashboard(client:client,user:client.auth.currentUser!))),
   ));
+  for(var frame=0;frame<20;frame++) {
+    await tester.pump(const Duration(milliseconds:100));
+    if(find.byType(ui.NavigationBar).evaluate().isNotEmpty) break;
+    await tester.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds:10)); });
+  }
   await tester.pumpAndSettle();
+  if(find.byType(ui.NavigationBar).evaluate().isEmpty) {
+    ui.debugPrint('AUDIT fixture bootstrap: requests=${fixture.requests}; unexpected=${fixture.unexpected}; visible=${tester.widgetList<ui.Text>(find.byType(ui.Text)).map((t)=>t.data).toList()}');
+  }
   return client;
 }
 
