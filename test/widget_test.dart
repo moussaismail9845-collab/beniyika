@@ -6,7 +6,7 @@ import 'package:beniyika/app_localizations.dart';
 import 'package:beniyika/dashboard_common.dart';
 import 'package:beniyika/main.dart';
 import 'package:beniyika/workflow_widgets.dart';
-import 'package:flutter/material.dart' as flutter;
+import 'package:material_ui/material_ui.dart' as flutter;
 import 'package:beniyika/owner_dashboard.dart'
     show CashReportSummary, WashNameBanner;
 import 'package:material_ui/material_ui.dart'

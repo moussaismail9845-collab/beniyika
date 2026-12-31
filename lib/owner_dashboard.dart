@@ -1517,53 +1517,43 @@ class _AppointmentsTab extends StatelessWidget {
                     spacing: 8,
                     children: [
                       if (ticket['status'] == 'booked') ...[
-                        FilledButton.icon(
-                          onPressed: () => onChangeStatus(
+                        WorkflowActionButton(
+                          action: () async { await onChangeStatus(
                             ticket,
                             ticket['pickup_address']?.toString().trim().isNotEmpty == true
                                 ? 'picking_up'
                                 : 'waiting',
-                          ),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: dashboardGold,
-                            foregroundColor: dashboardNavy,
-                          ),
-                          icon: const Icon(Icons.directions_car),
-                          label: Text(
-                            context.l10n.text(
+                          ); },
+                          icon: Icons.directions_car,
+                          label: context.l10n.text(
                               ticket['pickup_address']?.toString().trim().isNotEmpty == true
-                                  ? 'picking_up'
-                                  : 'arrived',
-                            ),
-                          ),
+                                  ? 'picking_up' : 'arrived'),
+
                         ),
-                        OutlinedButton.icon(
-                          onPressed: () => onChangeStatus(ticket, 'cancelled'),
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: dashboardNavy,
-                          ),
-                          icon: const Icon(Icons.cancel_outlined),
-                          label: Text(context.l10n.text('cancel_appointment')),
+                        WorkflowActionButton(
+                          outlined: true,
+                          action: () async { await onChangeStatus(ticket, 'cancelled'); },
+                          icon: Icons.cancel_outlined,
+                          label: context.l10n.text('cancel_appointment'),
                         ),
                       ],
                       if (ticket['status'] == 'picking_up')
-                        FilledButton.icon(
-                          onPressed: () => onChangeStatus(ticket, 'at_wash'),
-                          icon: const Icon(Icons.local_car_wash),
-                          label: Text(context.l10n.text('at_wash')),
+                        WorkflowActionButton(
+                          action: () async { await onChangeStatus(ticket, 'at_wash'); },
+                          icon: Icons.local_car_wash,
+                          label: context.l10n.text('at_wash'),
                         ),
                       if (ticket['status'] == 'at_wash')
-                        FilledButton.icon(
-                          onPressed: () => onChangeStatus(ticket, 'returning'),
-                          icon: const Icon(Icons.delivery_dining),
-                          label: Text(context.l10n.text('returning')),
+                        WorkflowActionButton(
+                          action: () async { await onChangeStatus(ticket, 'returning'); },
+                          icon: Icons.delivery_dining,
+                          label: context.l10n.text('returning'),
                         ),
                       if (ticket['status'] == 'returning')
-                        FilledButton.icon(
-                          onPressed: () => _finishPickup(context, ticket),
-                          icon: const Icon(Icons.check_circle_outline),
-                          label: Text(context.l10n.text('delivered')),
+                        WorkflowActionButton(
+                          action: () => _finishPickup(context, ticket),
+                          icon: Icons.check_circle_outline,
+                          label: context.l10n.text('delivered'),
                         ),
                     ],
                   ),
@@ -1778,7 +1768,9 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
           .select('car_brand,car_model,customer_name,customer_phone,loyalty_points,total_debt')
           .eq('wash_id', widget.wash['id']).eq('plate_number', plate).maybeSingle();
       if (!mounted || request != _lookupGeneration || _saving ||
-          _plate.text.trim().toUpperCase() != plate) return;
+          _plate.text.trim().toUpperCase() != plate) {
+        return;
+      }
       setState(() {
         _duplicate = active.isNotEmpty;
         _returningVehicle = vehicle;
@@ -3063,17 +3055,19 @@ class _CashReportsTabState extends State<_CashReportsTab> {
           ),
           const SizedBox(height: 14),
           for (final ticket in rows)
-            ListTile(
+            ExpansionTile(
               leading: const Icon(Icons.local_car_wash_outlined),
-              title: Text(
-                '${ticket['plate_number'] ?? '—'} · '
-                '${ticketServiceLabel(ticket)}',
-              ),
+              title: Text('${ticket['plate_number'] ?? '—'} · ${ticketServiceLabel(ticket)}'),
               subtitle: Text(
                 '${shortDate(ticket['completed_at'] ?? ticket['created_at'])} · '
-                '${paymentMethodLabel(context.l10n, ticket['payment_method'])}',
+                '${paymentMethodLabel(context.l10n, ticket['payment_method'])} · ${money(ticket['price'])}',
               ),
-              trailing: Text(money(ticket['price'])),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: TicketStageTimeline(ticket: ticket),
+                ),
+              ],
             ),
         ],
       ),

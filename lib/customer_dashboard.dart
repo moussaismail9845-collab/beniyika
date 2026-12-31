@@ -952,17 +952,20 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               child: Center(child: Text(context.l10n.text('history_empty'))),
             ),
           for (final ticket in history)
-            ListTile(
+            ExpansionTile(
               leading: const Icon(Icons.directions_car_outlined),
-              title: Text(
-                '${ticket['plate_number'] ?? '—'} · '
-                '${ticketServiceLabel(ticket)}',
-              ),
+              title: Text('${ticket['plate_number'] ?? '—'} · ${ticketServiceLabel(ticket)}'),
               subtitle: Text(
                 '${shortDate(ticket['completed_at'] ?? ticket['created_at'])}'
-                ' · ${paymentMethodLabel(context.l10n, ticket['payment_method'])}',
+                ' · ${paymentMethodLabel(context.l10n, ticket['payment_method'])}'
+                ' · ${money(ticket['price'])}',
               ),
-              trailing: Text(money(ticket['price'])),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: TicketStageTimeline(ticket: ticket),
+                ),
+              ],
             ),
         ],
       ),

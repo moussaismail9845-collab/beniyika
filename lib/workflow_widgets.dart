@@ -136,6 +136,7 @@ class _TicketStageTimelineState extends State<TicketStageTimeline> {
   @override
   void initState() {
     super.initState();
+    if (widget.ticket['status'] == 'delivered') return;
     _clock = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted && widget.ticket['status'] != 'delivered') setState(() {});
     });
@@ -236,7 +237,9 @@ class _WorkflowActionButtonState extends State<WorkflowActionButton> {
     final action = _busy || widget.action == null ? null : _run;
     final label = Text(widget.label);
     return widget.outlined
-        ? OutlinedButton.icon(onPressed: action, icon: icon, label: label)
+        ? OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: dashboardNavy),
+            onPressed: action, icon: icon, label: label)
         : FilledButton.icon(onPressed: action, icon: icon, label: label);
   }
 }
