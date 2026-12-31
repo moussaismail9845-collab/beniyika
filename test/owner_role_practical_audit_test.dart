@@ -260,7 +260,7 @@ class _Fixture {
   }
 }
 
-Future<SupabaseClient> _openOwner(WidgetTester tester,_Fixture fixture,ui.Locale locale) async {
+Future<SupabaseClient> _openOwner(WidgetTester tester,_Fixture fixture,ui.Locale locale,{double textScale=1}) async {
   SharedPreferencesAsyncPlatform.instance=InMemorySharedPreferencesAsync.empty();
   final client=(await tester.runAsync(fixture.open))!;
   expect(client.auth.currentUser?.id,_owner);
@@ -268,7 +268,7 @@ Future<SupabaseClient> _openOwner(WidgetTester tester,_Fixture fixture,ui.Locale
     locale:locale,supportedLocales:AppLocalizations.supportedLocales,
     localizationsDelegates:const [AppLocalizations.delegate,...ui.GlobalMaterialLocalizations.delegates,fl.GlobalWidgetsLocalizations.delegate],
     theme:buildOtoWashTheme(locale.languageCode=='ar'?'Cairo':'Montserrat'),
-    home:ui.Builder(builder:(context)=>ui.MediaQuery(data:ui.MediaQuery.of(context).copyWith(disableAnimations:true),child:OwnerDashboard(client:client,user:client.auth.currentUser!))),
+    home:ui.Builder(builder:(context)=>ui.MediaQuery(data:ui.MediaQuery.of(context).copyWith(disableAnimations:true,textScaler:ui.TextScaler.linear(textScale)),child:OwnerDashboard(client:client,user:client.auth.currentUser!))),
   ));
   for(var frame=0;frame<20;frame++) {
     await tester.pump(const Duration(milliseconds:100));
@@ -319,7 +319,15 @@ void main() {
         expect(find.descendant(of:waiting,matching:find.text(l10n.text('compact_ready'))),findsOneWidget);
         await tester.enterText(search,'');
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ui.ValueKey('active-add-vehicle')));
+        final addVehicle=find.byKey(const ui.ValueKey('active-add-vehicle'));
+        // The success SnackBar currently overlaps this fixed button. Record
+        // the real tap obstruction rather than merely tapping through it.
+        expect(addVehicle.hitTestable(),findsNothing);
+        ui.debugPrint('AUDIT ${locale.languageCode}: stage success SnackBar blocks immediate Add vehicle (observed UX gap)');
+        await tester.pump(const Duration(seconds:5));
+        await tester.pumpAndSettle();
+        expect(addVehicle.hitTestable(),findsOneWidget);
+        await tester.tap(addVehicle);
         await tester.pumpAndSettle();
         final plate=find.byKey(const ui.ValueKey('owner_walkin_plate'));
         final contact=find.byKey(const ui.ValueKey('owner_walkin_customer_name'));
@@ -371,8 +379,9 @@ void main() {
       tester.view.devicePixelRatio=1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      for(final scale in [1.0,1.3]) {
       final fixture=_Fixture();
-      final client=await _openOwner(tester,fixture,locale);
+      final client=await _openOwner(tester,fixture,locale,textScale:scale);
       try {
         final l10n=AppLocalizations(locale);
         final nav=find.byType(ui.NavigationBar);
@@ -383,13 +392,18 @@ void main() {
           final finder=find.descendant(of:nav,matching:find.text(label));
           expect(finder,findsOneWidget);
           final paragraph=tester.renderObject<RenderParagraph>(finder);
-          if(paragraph.didExceedMaxLines) clipped.add(label);
-          ui.debugPrint('AUDIT ${locale.languageCode} navigation "$label": width=${tester.getRect(finder).width}, clipped=${paragraph.didExceedMaxLines}');
+          final boxes=paragraph.getBoxesForSelection(ui.TextSelection(baseOffset:0,extentOffset:label.length));
+          final origin=paragraph.localToGlobal(ui.Offset.zero);
+          final bounds=tester.getRect(nav);
+          final outside=boxes.any((box)=>box.bottom>paragraph.size.height+1||box.right>paragraph.size.width+1||origin.dy+box.bottom>bounds.bottom+1||origin.dy+box.top<bounds.top-1);
+          if(paragraph.didExceedMaxLines||outside) clipped.add(label);
+          ui.debugPrint('AUDIT ${locale.languageCode} navigation scale=$scale "$label": width=${tester.getRect(finder).width}, clipped=${paragraph.didExceedMaxLines||outside}');
         }
-        expect(clipped,isEmpty,reason:'Owner navigation labels clipped at 320px');
+        expect(clipped,isEmpty,reason:'Owner navigation labels clipped at 320px scale $scale');
         expect(tester.takeException(),isNull);
       } finally {
         await _closeOwner(tester,client);
+      }
       }
     });
   }
