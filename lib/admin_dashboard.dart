@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_language.dart';
+import 'admin_wash_actions.dart';
 import 'app_localizations.dart';
 import 'pwa_install.dart';
 import 'dashboard_common.dart';
@@ -25,23 +26,32 @@ class _AdminDashboardState extends State<AdminDashboard> {
   String _filter = 'all';
   final Set<String> _saving = {};
 
-  List<Map<String, dynamic>> _filteredWashes(List<Map<String, dynamic>> washes) {
+  List<Map<String, dynamic>> _filteredWashes(
+    List<Map<String, dynamic>> washes,
+  ) {
     final query = vehicleSearchKey(_search);
     return washes.where((wash) {
       final status = wash['subscription_status']?.toString();
       final days = subscriptionDaysRemaining(wash['trial_ends_at']);
-      final filterMatches = _filter == 'all' ||
-          (_filter == 'trial_expiring' ? status == 'trial' && days != null && days >= 0 && days <= 3 : status == _filter);
-      return filterMatches && (query.isEmpty ||
-          ['name','city','phone','address'].any((key) => vehicleSearchKey(wash[key]?.toString() ?? '').contains(query)));
+      final filterMatches =
+          _filter == 'all' ||
+          (_filter == 'trial_expiring'
+              ? status == 'trial' && days != null && days >= 0 && days <= 3
+              : status == _filter);
+      return filterMatches &&
+          (query.isEmpty ||
+              ['name', 'city', 'phone', 'address'].any(
+                (key) =>
+                    vehicleSearchKey(wash[key]?.toString() ?? '')
+                        .contains(query),
+              ));
     }).toList();
   }
-
 
   Future<_AdminData> _loadData() async {
     final results = await Future.wait([
       widget.client
-          .rpc('get_admin_washes')
+          .rpc('get_admin_washes_with_activity')
           .timeout(_initialQueryTimeout),
       widget.client
           .from('wash_complaints')
@@ -159,9 +169,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     spacing: 8,
                     runSpacing: 4,
                     children: [
-                      for (final status in const ['all','active','trial','trial_expiring','expired'])
+                      for (final status in const [
+                        'all',
+                        'active',
+                        'trial',
+                        'trial_expiring',
+                        'expired',
+                      ])
                         ChoiceChip(
-                          label: Text(context.l10n.text(status == 'all' ? 'filter_all' : status)),
+                          label: Text(
+                            context.l10n.text(
+                              status == 'all' ? 'filter_all' : status,
+                            ),
+                          ),
                           selected: _filter == status,
                           onSelected: (_) => setState(() => _filter = status),
                         ),
@@ -213,139 +233,169 @@ class _AdminDashboardState extends State<AdminDashboard> {
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  WashLogo(url: wash['logo_url']?.toString(), size: 52),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          wash['name']?.toString() ?? context.l10n.text('wash'),
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        Text(
-                          '${wash['city'] ?? ''} · ${wash['phone'] ?? ''}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          context.l10n
-                              .text('subscription_status')
-                              .replaceAll(
-                                '{status}',
-                                wash['subscription_status']?.toString() ??
-                                    context.l10n.text('unknown'),
-                              ),
-                        ),
-                        Text(
-                          '${context.l10n.text('subscription_plan')}: '
-                          '${subscriptionPlanLabel(context.l10n, wash['subscription_status'], wash['subscription_plan'])} · '
-                          '${subscriptionCurrencyCode(
-                            (widget.user.userMetadata?['country_code'] ??
-                                    widget.user.userMetadata?['country'])
-                                ?.toString(),
-                          )}',
-                        ),
-                        if (wash['subscription_status'] == 'trial' &&
-                            subscriptionDaysRemaining(wash['trial_ends_at']) !=
-                                null)
-                          Text(
-                            context.l10n
-                                .text('trial_days_remaining')
-                                .replaceAll(
-                                  '{days}',
-                                  '${subscriptionDaysRemaining(wash['trial_ends_at'])}',
-                                ),
-                            style: TextStyle(
-                              color: (subscriptionDaysRemaining(
-                                        wash['trial_ends_at'],
-                                      ) ??
-                                      99) <=
-                                      3
-                                  ? dashboardDebtRed
-                                  : dashboardMuted,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        if (wash['subscription_status'] == 'trial' &&
-                            subscriptionDaysRemaining(wash['trial_ends_at']) ==
-                                null)
-                          Text(
-                            context.l10n.text('trial_expiry_missing'),
-                            style: const TextStyle(
-                              color: dashboardDebtRed,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  Column(
+                  Row(
                     children: [
-                      Tooltip(
-                        message: context.l10n.text('activation'),
-                        child: Switch(
-                          value: wash['is_open'] == true,
-                          onChanged: _saving.contains(wash['id'].toString()) ? null : (value) =>
-                              _setWash(wash, {'is_open': value}),
+                      WashLogo(url: wash['logo_url']?.toString(), size: 52),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              wash['name']?.toString() ??
+                                  context.l10n.text('wash'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              '${wash['city'] ?? ''} · ${wash['phone'] ?? ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              context.l10n
+                                  .text('subscription_status')
+                                  .replaceAll(
+                                    '{status}',
+                                    wash['subscription_status']?.toString() ??
+                                        context.l10n.text('unknown'),
+                                  ),
+                            ),
+                            Text(
+                              '${context.l10n.text('subscription_plan')}: '
+                              '${subscriptionPlanLabel(context.l10n, wash['subscription_status'], wash['subscription_plan'])} · '
+                              '${subscriptionCurrencyCode((widget.user.userMetadata?['country_code'] ?? widget.user.userMetadata?['country'])?.toString())}',
+                            ),
+                            if (wash['subscription_status'] == 'trial' &&
+                                subscriptionDaysRemaining(
+                                      wash['trial_ends_at'],
+                                    ) !=
+                                    null)
+                              Text(
+                                context.l10n
+                                    .text('trial_days_remaining')
+                                    .replaceAll(
+                                      '{days}',
+                                      '${subscriptionDaysRemaining(wash['trial_ends_at'])}',
+                                    ),
+                                style: TextStyle(
+                                  color:
+                                      (subscriptionDaysRemaining(
+                                                wash['trial_ends_at'],
+                                              ) ??
+                                              99) <=
+                                          3
+                                      ? dashboardDebtRed
+                                      : dashboardMuted,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            if (wash['subscription_status'] == 'trial' &&
+                                subscriptionDaysRemaining(
+                                      wash['trial_ends_at'],
+                                    ) ==
+                                    null)
+                              Text(
+                                context.l10n.text('trial_expiry_missing'),
+                                style: const TextStyle(
+                                  color: dashboardDebtRed,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                      DropdownButton<String>(
-                        value:
-                            const [
-                              'active',
-                              'trial',
-                              'expired',
-                            ].contains(wash['subscription_status'])
-                            ? wash['subscription_status'] as String
-                            : null,
-                        hint: Text(context.l10n.text('subscription')),
-                        items: [
-                          DropdownMenuItem(
-                            value: 'active',
-                            child: Text(context.l10n.text('active')),
+                      Column(
+                        children: [
+                          Tooltip(
+                            message: context.l10n.text('activation'),
+                            child: Switch(
+                              value: wash['is_open'] == true,
+                              onChanged: _saving.contains(wash['id'].toString())
+                                  ? null
+                                  : (value) =>
+                                        _setWash(wash, {'is_open': value}),
+                            ),
                           ),
-                          DropdownMenuItem(
-                            value: 'trial',
-                            child: Text(context.l10n.text('trial')),
+                          DropdownButton<String>(
+                            value:
+                                const [
+                                  'active',
+                                  'trial',
+                                  'expired',
+                                ].contains(wash['subscription_status'])
+                                ? wash['subscription_status'] as String
+                                : null,
+                            hint: Text(context.l10n.text('subscription')),
+                            items: [
+                              DropdownMenuItem(
+                                value: 'active',
+                                child: Text(context.l10n.text('active')),
+                              ),
+                              DropdownMenuItem(
+                                value: 'trial',
+                                child: Text(context.l10n.text('trial')),
+                              ),
+                              DropdownMenuItem(
+                                value: 'expired',
+                                child: Text(context.l10n.text('expired')),
+                              ),
+                            ],
+                            onChanged: _saving.contains(wash['id'].toString())
+                                ? null
+                                : (value) {
+                                    if (value != null) {
+                                      _setWash(
+                                        wash,
+                                        subscriptionChangesForStatus(value),
+                                      );
+                                    }
+                                  },
                           ),
-                          DropdownMenuItem(
-                            value: 'expired',
-                            child: Text(context.l10n.text('expired')),
+                          DropdownButton<String>(
+                            value:
+                                const [
+                                  'monthly',
+                                  'annual',
+                                ].contains(wash['subscription_plan'])
+                                ? wash['subscription_plan'] as String
+                                : null,
+                            hint: Text(context.l10n.text('subscription_plan')),
+                            items: [
+                              DropdownMenuItem(
+                                value: 'monthly',
+                                child: Text(context.l10n.text('monthly')),
+                              ),
+                              DropdownMenuItem(
+                                value: 'annual',
+                                child: Text(context.l10n.text('annual')),
+                              ),
+                            ],
+                            onChanged: _saving.contains(wash['id'].toString())
+                                ? null
+                                : (value) {
+                                    if (value != null) {
+                                      _setWash(wash, {
+                                        'subscription_plan': value,
+                                      });
+                                    }
+                                  },
                           ),
                         ],
-                        onChanged: _saving.contains(wash['id'].toString()) ? null : (value) {
-                          if (value != null) {
-                            _setWash(wash, subscriptionChangesForStatus(value));
-                          }
-                        },
-                      ),
-                      DropdownButton<String>(
-                        value:
-                            const ['monthly', 'annual']
-                                .contains(wash['subscription_plan'])
-                            ? wash['subscription_plan'] as String
-                            : null,
-                        hint: Text(context.l10n.text('subscription_plan')),
-                        items: [
-                          DropdownMenuItem(
-                            value: 'monthly',
-                            child: Text(context.l10n.text('monthly')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'annual',
-                            child: Text(context.l10n.text('annual')),
-                          ),
-                        ],
-                        onChanged: _saving.contains(wash['id'].toString()) ? null : (value) {
-                          if (value != null) {
-                            _setWash(wash, {'subscription_plan': value});
-                          }
-                        },
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  AdminWashActions(
+                    washName:
+                        wash['name']?.toString() ?? context.l10n.text('wash'),
+                    active: wash['is_active'] != false,
+                    busy: _saving.contains(wash['id'].toString()),
+                    onAction: (action) => _manageWash(wash, action),
                   ),
                 ],
               ),
@@ -402,6 +452,60 @@ class _AdminDashboardState extends State<AdminDashboard> {
         status == 'closed';
   }
 
+  Future<void> _manageWash(
+    Map<String, dynamic> wash,
+    AdminWashAction action,
+  ) async {
+    final id = wash['id']?.toString();
+    if (id == null || !_saving.add(id)) return;
+    setState(() {});
+    try {
+      final result = await widget.client
+          .rpc(
+            'admin_manage_wash',
+            params: {
+              'p_wash_id': id,
+              'p_expected_name': wash['name'],
+              'p_action': action.name,
+            },
+          )
+          .timeout(_initialQueryTimeout);
+      if (!mounted) return;
+      final status = result?.toString() ?? '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.text(adminWashResultKey(status)))),
+      );
+      // Refresh success and stale-record failures. Related-history failures
+      // leave the original wash visible, allowing the safe archive option.
+      if (const {
+        'deleted',
+        'archived',
+        'restored',
+        'changed',
+        'not_found',
+      }.contains(status)) {
+        await _refresh();
+      }
+    } on PostgrestException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(context.l10n.text(adminWashErrorKey(error.code))),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.text('wash_action_failed'))),
+        );
+      }
+    } finally {
+      _saving.remove(id);
+      if (mounted) setState(() {});
+    }
+  }
+
   Future<void> _setWash(
     Map<String, dynamic> wash,
     Map<String, dynamic> changes,
@@ -411,9 +515,15 @@ class _AdminDashboardState extends State<AdminDashboard> {
     setState(() {});
     try {
       final ok = await guardWashUpdate(
-        () => widget.client.from('washes').update(changes)
-            .eq('id', wash['id']).select('id').single(),
-        onError: (error) { if (mounted) _showError(error); },
+        () => widget.client
+            .from('washes')
+            .update(changes)
+            .eq('id', wash['id'])
+            .select('id')
+            .single(),
+        onError: (error) {
+          if (mounted) _showError(error);
+        },
       );
       if (ok && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
