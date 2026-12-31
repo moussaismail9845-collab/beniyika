@@ -99,6 +99,14 @@ void main(){
     expect(find.text('SYNTHETIC FIXTURE'),findsOneWidget);
     expect(find.text('TR000000000000000000000000'),findsOneWidget);
     expect(find.text(l.text('sub_support')),findsNothing);
+    f.config['support_phone']='000';
+    await tester.pump(const Duration(seconds:20));
+    await tester.pumpAndSettle();
+    expect(find.text(l.text('sub_support')),findsOneWidget);
+    f.config['support_phone']=null;
+    await tester.pump(const Duration(seconds:20));
+    await tester.pumpAndSettle();
+    expect(find.text(l.text('sub_support')),findsNothing);
     final transfer=find.byKey(const ui.ValueKey('subscription-transfer-submitted'));
     await tester.ensureVisible(transfer);
     await tester.tap(transfer);
@@ -145,6 +153,27 @@ void main(){
     await tester.pumpAndSettle();
     expect(f.reviews,1);
     expect(f.lastStatus,'approved');
+    expect(find.text(l.text('sub_no_pending')),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const ui.SizedBox.shrink());
+  });
+
+  testWidgets('administrator can reject a pending transfer without approval', (tester) async{
+    final f=SubscriptionFixture()..quote={'id':'fake-quote','wash_name':'Sample wash','plan':'monthly',
+      'amount':120,'status':'pending','submitted_at':'2030-01-01T12:00:00Z',
+      'beneficiary':'SYNTHETIC FIXTURE','iban':'TR000000000000000000000000'};
+    const locale=ui.Locale('ar');
+    const l=AppLocalizations(locale);
+    await mount(tester,f,locale,(c)=>AdminSubscriptionsPage(client:c));
+    final reject=find.widgetWithText(ui.TextButton,l.text('sub_reject'));
+    await tester.ensureVisible(reject);
+    await tester.tap(reject);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of:find.byType(ui.AlertDialog),
+      matching:find.widgetWithText(ui.FilledButton,l.text('sub_reject'))));
+    await tester.pumpAndSettle();
+    expect(f.reviews,1);
+    expect(f.lastStatus,'rejected');
     expect(find.text(l.text('sub_no_pending')),findsOneWidget);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const ui.SizedBox.shrink());
