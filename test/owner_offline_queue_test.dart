@@ -367,9 +367,13 @@ void main() {
     await tester.enterText(plateField, '27ABC123');
     final brand = find.byKey(const ui.ValueKey('vehicle_identity_input'));
     await tester.ensureVisible(brand);
-    await tester.enterText(brand, 'Toyota co');
+    await tester.enterText(brand, 'Toy');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Toyota Corolla').last);
+    await tester.ensureVisible(find.text('Toyota'));
+    await tester.tap(find.text('Toyota'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Corolla'));
+    await tester.tap(find.text('Corolla'));
     await tester.pumpAndSettle();
     final service = find.byKey(const ui.ValueKey('owner_walkin_service'));
     await tester.ensureVisible(service);

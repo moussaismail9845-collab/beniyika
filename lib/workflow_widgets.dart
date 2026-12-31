@@ -1,12 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' as widgets show TextFieldTapRegion;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_localizations.dart';
 import 'dashboard_common.dart';
 
-/// One controlled input, shared by walk-in registration and appointments.
+/// Separate make and model inputs, shared by walk-ins and appointments.
 /// The catalog is offline; arbitrary vehicle names are accepted.
 class VehicleIdentityField extends StatefulWidget {
   const VehicleIdentityField({
@@ -23,91 +24,219 @@ class VehicleIdentityField extends StatefulWidget {
 }
 
 class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
-  final _focus = FocusNode();
-  bool _showChoices = false;
+  final _make = TextEditingController();
+  final _model = TextEditingController();
+  final _makeFocus = FocusNode();
+  final _modelFocus = FocusNode();
+  bool _showMake = false, _showModel = false, _writing = false;
+  String _makeKey = '', _lastCombined = '';
+
+  Iterable<String> get _brands => {...carBrandSuggestions, ...carModelsByBrand.keys};
+
+  String? _canonicalBrand(String text) {
+    final key = vehicleSearchKey(text);
+    if (key.isEmpty) return null;
+    for (final brand in _brands) {
+      if (vehicleSearchKey(brand) == key) return brand;
+    }
+    return null;
+  }
+
+  void _setText(TextEditingController controller, String text) {
+    if (controller.text == text) return;
+    controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  void _readCombined(String raw) {
+    _lastCombined = raw;
+    final value = raw.trim();
+    final words = value.isEmpty ? <String>[] : value.split(RegExp(r'\s+'));
+    var make = value;
+    var model = '';
+    // Preserve multi-word known makes and don't guess the split of uncommon
+    // historical vehicle names.
+    for (var count = words.length; count > 0; count--) {
+      final prefix = words.take(count).join(' ');
+      if (_canonicalBrand(prefix) != null) {
+        make = prefix;
+        model = words.skip(count).join(' ');
+        break;
+      }
+    }
+    _setText(_make, make);
+    _setText(_model, model);
+    _makeKey = vehicleSearchKey(make);
+  }
 
   @override
   void initState() {
     super.initState();
-    _focus.addListener(_focusChanged);
+    _readCombined(widget.controller.text);
+    widget.controller.addListener(_externalChanged);
+    _makeFocus.addListener(_focusChanged);
+    _modelFocus.addListener(_focusChanged);
   }
 
-  void _focusChanged() {
-    if (mounted) {
-      setState(() {
-        _showChoices = _focus.hasFocus && widget.controller.text.trim().isNotEmpty;
-      });
+  @override
+  void didUpdateWidget(covariant VehicleIdentityField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_externalChanged);
+      _readCombined(widget.controller.text);
+      widget.controller.addListener(_externalChanged);
+      _showMake = false;
+      _showModel = false;
     }
   }
 
-  void _select(String value) {
-    widget.controller.value = TextEditingValue(
-      text: value,
-      selection: TextSelection.collapsed(offset: value.length),
-    );
-    widget.onSelected(value);
-    setState(() => _showChoices = carModelsByBrand.containsKey(value));
+  void _externalChanged() {
+    if (!mounted || _writing || widget.controller.text == _lastCombined) return;
+    setState(() {
+      _readCombined(widget.controller.text);
+      _showMake = false;
+      _showModel = false;
+    });
+  }
+
+  void _focusChanged() {
+    if (!mounted) return;
+    setState(() {
+      _showMake = _makeFocus.hasFocus;
+      _showModel = _modelFocus.hasFocus;
+    });
+  }
+
+  void _publish() {
+    final value = [_make.text.trim(), _model.text.trim()]
+        .where((part) => part.isNotEmpty).join(' ');
+    _lastCombined = value;
+    _writing = true;
+    try {
+      _setText(widget.controller, value);
+    } finally {
+      _writing = false;
+    }
+    // Never infer size from just a make or an empty model.
+    widget.onSelected(_model.text.trim().isEmpty ? '' : value);
+  }
+
+  void _makeChanged(String text) {
+    final key = vehicleSearchKey(text);
+    if (key != _makeKey) _model.clear();
+    _makeKey = key;
+    setState(() { _showMake = true; _showModel = false; });
+    _publish();
+  }
+
+  void _chooseMake(String value) {
+    final key = vehicleSearchKey(value);
+    if (key != _makeKey) _model.clear();
+    _makeKey = key;
+    _setText(_make, value);
+    setState(() { _showMake = false; _showModel = true; });
+    _publish();
+    _modelFocus.requestFocus();
+  }
+
+  void _chooseModel(String value) {
+    _setText(_model, value);
+    setState(() => _showModel = false);
+    _publish();
   }
 
   @override
   void dispose() {
-    _focus.removeListener(_focusChanged);
-    _focus.dispose();
+    widget.controller.removeListener(_externalChanged);
+    _makeFocus.removeListener(_focusChanged);
+    _modelFocus.removeListener(_focusChanged);
+    _makeFocus.dispose();
+    _modelFocus.dispose();
+    _make.dispose();
+    _model.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final choices = _showChoices && _focus.hasFocus
-        ? carBrandModelOptions(widget.controller.text).toList()
-        : const <String>[];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          key: const ValueKey('vehicle_identity_input'),
-          controller: widget.controller,
-          focusNode: _focus,
-          textCapitalization: TextCapitalization.words,
-          textInputAction: TextInputAction.next,
-          onChanged: (_) => setState(() => _showChoices = true),
-          onSubmitted: (value) {
-            widget.onSelected(value);
-            setState(() => _showChoices = false);
-            FocusScope.of(context).nextFocus();
-          },
-          decoration: InputDecoration(
-            labelText: context.l10n.text('car_brand_model'),
-            prefixIcon: const Icon(Icons.directions_car_outlined),
+  Widget _options(List<String> choices, ValueChanged<String> onSelected) =>
+      Container(
+        margin: const EdgeInsets.only(top: 4),
+        decoration: BoxDecoration(
+          color: dashboardPanel,
+          border: Border.all(color: dashboardOutline),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        constraints: const BoxConstraints(maxHeight: 200),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
+          child: ListView.builder(
+            primary: false,
+            padding: EdgeInsets.zero,
+            shrinkWrap: true,
+            itemCount: choices.length,
+            itemBuilder: (context, i) => ListTile(
+              dense: true,
+              title: Text(choices[i]),
+              onTap: () => onSelected(choices[i]),
+            ),
           ),
         ),
-        if (choices.isNotEmpty)
-          Container(
-            margin: const EdgeInsets.only(top: 4),
-            decoration: BoxDecoration(
-              color: dashboardPanel,
-              border: Border.all(color: dashboardOutline),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            constraints: const BoxConstraints(maxHeight: 200),
-            child: Material(
-              type: MaterialType.transparency,
-              borderRadius: BorderRadius.circular(12),
-              clipBehavior: Clip.antiAlias,
-              child: ListView.builder(
-                primary: false,
-                padding: EdgeInsets.zero,
-                shrinkWrap: true,
-                itemCount: choices.length,
-                itemBuilder: (context, index) => ListTile(
-                  dense: true,
-                  title: Text(choices[index]),
-                  onTap: () => _select(choices[index]),
-                ),
-              ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final makeQuery = vehicleSearchKey(_make.text);
+    final modelQuery = vehicleSearchKey(_model.text);
+    final brand = _canonicalBrand(_make.text);
+    final makes = _showMake && _makeFocus.hasFocus && makeQuery.isNotEmpty
+        ? _brands.where((b) => vehicleSearchKey(b).startsWith(makeQuery)).take(24).toList()
+        : const <String>[];
+    final models = _showModel && _modelFocus.hasFocus && brand != null
+        ? (carModelsByBrand[brand] ?? const <String>[])
+            .where((m) => vehicleSearchKey(m).startsWith(modelQuery)).toList()
+        : const <String>[];
+    // Keep pointer-down on suggestions inside the editable field's tap region.
+    // Otherwise a mouse tap on web may remove the option before pointer-up.
+    return widgets.TextFieldTapRegion(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const ValueKey('vehicle_identity_input'),
+            controller: _make,
+            focusNode: _makeFocus,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.next,
+            onTap: () => setState(() => _showMake = true),
+            onChanged: _makeChanged,
+            onSubmitted: (_) { _publish(); _modelFocus.requestFocus(); },
+            decoration: InputDecoration(
+              labelText: context.l10n.text('vehicle_make_label'),
+              prefixIcon: const Icon(Icons.directions_car_outlined),
             ),
           ),
-      ],
+          if (makes.isNotEmpty) _options(makes, _chooseMake),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('vehicle_model_input'),
+            controller: _model,
+            focusNode: _modelFocus,
+            enabled: _make.text.trim().isNotEmpty,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.done,
+            onTap: () => setState(() => _showModel = true),
+            onChanged: (_) { setState(() => _showModel = true); _publish(); },
+            onSubmitted: (_) { _publish(); _modelFocus.unfocus(); },
+            decoration: InputDecoration(
+              labelText: context.l10n.text('vehicle_model_label'),
+            ),
+          ),
+          if (models.isNotEmpty) _options(models, _chooseModel),
+        ],
+      ),
     );
   }
 }

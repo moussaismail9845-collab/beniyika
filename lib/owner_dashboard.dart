@@ -2061,7 +2061,12 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
 
   void _suggestSize(String value) {
     final guess = suggestedCarSize(value);
-    if (guess != null && (_carSize == null || _suggestedSize)) {
+    if (guess == null && _suggestedSize) {
+      setState(() { _carSize = null; _suggestedSize = false; });
+      _selectService(_serviceName.text.isEmpty ? null : _serviceName.text);
+      return;
+    }
+    if (guess != null && _carSize != guess) {
       setState(() {
         _carSize = guess;
         _suggestedSize = true;
@@ -2123,16 +2128,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
     _serviceName.text = name;
     final service = _services.where((row) => row['name'] == name).firstOrNull;
     if (service != null) {
-      final bySize = switch (_carSize) {
-        'sedan' => service['price_sedan'],
-        'suv' => service['price_suv'],
-        'pickup' => service['price_pickup'],
-        _ => null,
-      };
-      _price.text = priceAfterDiscount(
-        bySize ?? service['price'],
-        service['discount_percent'],
-      ).toStringAsFixed(2);
+      _price.text = servicePriceForVehicleSize(service, _carSize).toStringAsFixed(2);
     }
   }
 
