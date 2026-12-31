@@ -357,12 +357,14 @@ class WorkflowActionButton extends StatefulWidget {
     required this.icon,
     required this.action,
     this.outlined = false,
+    this.compact = false,
   });
 
   final String label;
   final IconData icon;
   final Future<void> Function()? action;
   final bool outlined;
+  final bool compact;
 
   @override
   State<WorkflowActionButton> createState() => _WorkflowActionButtonState();
@@ -392,6 +394,21 @@ class _WorkflowActionButtonState extends State<WorkflowActionButton> {
           )
         : Icon(widget.icon);
     final action = _busy || widget.action == null ? null : _run;
+    if (widget.compact) {
+      return Tooltip(
+        message: widget.label,
+        child: SizedBox(
+          width: 88,
+          height: 48,
+          child: FilledButton(
+            style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6), minimumSize: const Size(48, 48)),
+            onPressed: action,
+            child: _busy ? icon : FittedBox(fit: BoxFit.scaleDown,
+              child: Text(widget.label, maxLines: 1, softWrap: false)),
+          ),
+        ),
+      );
+    }
     final label = Text(widget.label);
     return widget.outlined
         ? OutlinedButton.icon(

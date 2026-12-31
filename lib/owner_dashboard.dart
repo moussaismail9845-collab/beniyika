@@ -492,7 +492,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                       : IndexedStack(
                           index: _tab,
                           children: [
-                            _ActiveBoard(
+                            ActiveBoard(
                               wash: wash,
                               tickets: tickets,
                               client: widget.client,
@@ -509,16 +509,23 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                           ],
                         ),
                 ),
+                if (_tab == 0)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        key: const ValueKey('active-add-vehicle'),
+                        onPressed: () => _addTicket(wash),
+                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                        icon: const Icon(Icons.add),
+                        label: Text(context.l10n.text('add_vehicle')),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
-          floatingActionButton: _tab == 0
-              ? FloatingActionButton.extended(
-                  onPressed: () => _addTicket(wash),
-                  icon: const Icon(Icons.add),
-                  label: Text(context.l10n.text('add_vehicle')),
-                )
-              : null,
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,
             onDestinationSelected: (index) => setState(() => _tab = index),
@@ -1017,8 +1024,9 @@ String? _required(BuildContext context, String? value) =>
     ? context.l10n.text('required')
     : null;
 
-class _ActiveBoard extends StatefulWidget {
-  const _ActiveBoard({
+class ActiveBoard extends StatefulWidget {
+  const ActiveBoard({
+    super.key,
     required this.wash,
     required this.tickets,
     required this.client,
@@ -1038,17 +1046,36 @@ class _ActiveBoard extends StatefulWidget {
   onChangeStatus;
 
   @override
-  State<_ActiveBoard> createState() => _ActiveBoardState();
+  State<ActiveBoard> createState() => _ActiveBoardState();
 }
 
-class _ActiveBoardState extends State<_ActiveBoard> {
+class _ActiveBoardState extends State<ActiveBoard> {
   String _query = '';
-  String _stage = 'waiting';
+  String _stage = 'all';
+  final Set<String> _openingTicketDetails = {};
 
   Map<String, dynamic> get wash => widget.wash;
   SupabaseClient get client => widget.client;
   Future<bool> Function(Map<String, dynamic>, String, {String? paymentMethod})
       get onChangeStatus => widget.onChangeStatus;
+
+  Future<bool> _advanceFromBoard(Map<String, dynamic> ticket, String next) async {
+    final from = ticket['status']?.toString();
+    final shouldFollow = _stage == from;
+    final changed = await onChangeStatus(ticket, next);
+    if (changed && mounted && shouldFollow && _stage == from &&
+        const ['waiting', 'washing', 'ready'].contains(next)) {
+      setState(() => _stage = next);
+    }
+    return changed;
+  }
+
+  Future<void> _openTicketDetails(BuildContext context, Map<String, dynamic> ticket) async {
+    final id = ticket['id'].toString();
+    if (!_openingTicketDetails.add(id)) return;
+    try { await _showTicket(context, ticket); }
+    finally { _openingTicketDetails.remove(id); }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1056,18 +1083,16 @@ class _ActiveBoardState extends State<_ActiveBoard> {
         const ['waiting', 'washing', 'ready'].contains(ticket['status']) &&
         matchesVehicleSearch(ticket, _query)).toList();
     const stages = ['waiting', 'washing', 'ready'];
-    List<Map<String, dynamic>> rowsFor(String status) =>
-        active.where((ticket) => ticket['status'] == status).toList();
+    List<Map<String, dynamic>> rowsFor(String status) => status == 'all'
+        ? active : active.where((ticket) => ticket['status'] == status).toList();
+    String stageLabel(String status) => context.l10n.text(status == 'all' ? 'filter_all' : status);
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
           child: TextField(
             onChanged: (value) => setState(() => _query = value),
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search),
-              hintText: context.l10n.text('search_vehicles'),
-            ),
+            decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: context.l10n.text('search_vehicles')),
           ),
         ),
         Expanded(
@@ -1079,71 +1104,43 @@ class _ActiveBoardState extends State<_ActiveBoard> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (final status in stages)
-                      _stageColumn(
-                        context,
-                        title: context.l10n.text(status),
-                        status: status,
-                        width: width,
-                        rows: rowsFor(status),
-                      ),
+                      _stageColumn(context, title: stageLabel(status), status: status, width: width, rows: rowsFor(status)),
                   ],
                 );
               }
               return Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: Row(
-                      children: [
-                        for (final status in stages)
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 3),
-                              child: ChoiceChip(
-                                label: SizedBox(
-                                  width: double.infinity,
-                                  height: 48,
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text('${rowsFor(status).length}',
-                                        style: TextStyle(fontWeight: FontWeight.w800,
-                                          color: ticketStatusForeground(status))),
-                                      Text(context.l10n.text(status),
-                                        textAlign: TextAlign.center,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 12)),
-                                    ],
-                                  ),
-                                ),
-                                backgroundColor: dashboardPanel,
-                                selectedColor: dashboardPanelRaised,
-                                side: BorderSide(
-                                  color: _stage == status ? dashboardGold : dashboardControlOutline,
-                                  width: _stage == status ? 1.5 : 1,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                labelPadding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
-                                showCheckmark: false,
-                                selected: _stage == status,
-                                onSelected: (_) => setState(() => _stage = status),
-                              ),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 0,
+                        children: [
+                          for (final status in const ['all', 'waiting', 'washing', 'ready'])
+                            ChoiceChip(
+                              key: ValueKey('active-filter-$status'),
+                              label: Text('${stageLabel(status)} · ${rowsFor(status).length}'),
+                              labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+                                color: status == 'all' ? dashboardText : ticketStatusForeground(status)),
+                              padding: const EdgeInsets.symmetric(horizontal: 2),
+                              labelPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              backgroundColor: dashboardPanel,
+                              selectedColor: dashboardPanelRaised,
+                              side: BorderSide(color: _stage == status ? dashboardGold : dashboardControlOutline,
+                                width: _stage == status ? 1.5 : 1),
+                              shape: const StadiumBorder(),
+                              showCheckmark: false,
+                              selected: _stage == status,
+                              onSelected: (_) => setState(() => _stage = status),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                  Expanded(
-                    child: _stageColumn(
-                      context, title: context.l10n.text(_stage), status: _stage,
-                      width: constraints.maxWidth,
-                      rows: rowsFor(_stage),
-                    ),
-                  ),
+                  Expanded(child: _stageColumn(context, title: stageLabel(_stage), status: _stage,
+                    width: constraints.maxWidth, rows: rowsFor(_stage), showHeading: false)),
                 ],
               );
             },
@@ -1153,60 +1150,37 @@ class _ActiveBoardState extends State<_ActiveBoard> {
     );
   }
 
-  Widget _stageColumn(
-    BuildContext context, {
-    required String title,
-    required String status,
-    required double width,
-    required List<Map<String, dynamic>> rows,
-  }) {
+  Widget _stageColumn(BuildContext context, {required String title, required String status,
+    required double width, required List<Map<String, dynamic>> rows, bool showHeading = true}) {
     return SizedBox(
       width: width,
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: TextStyle(
-                        color: ticketStatusForeground(status),
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ),
+          if (showHeading)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+              child: Row(children: [
+                Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart,
+                  child: Text(title, maxLines: 1, softWrap: false,
+                    style: TextStyle(color: ticketStatusForeground(status), fontWeight: FontWeight.w800)))),
                 Text('${rows.length}'),
-              ],
+              ]),
             ),
-          ),
           Expanded(
-            child: rows.isEmpty
-                ? Center(child: Text(context.l10n.text('no_matching_vehicles'),
-                    textAlign: TextAlign.center))
+            child: rows.isEmpty ? Center(child: Text(context.l10n.text('no_matching_vehicles'), textAlign: TextAlign.center))
                 : ListView.builder(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 88),
-              itemCount: rows.length,
-              itemBuilder: (context, index) {
-                final ticket = rows[index];
-                return _TicketCard(
-                  key: ValueKey(ticket['id']),
-                  ticket: ticket,
-                  status: status,
-                  onTap: () => _showTicket(context, ticket),
-                  quickAction: status == 'waiting' || status == 'washing'
-                      ? () async { await onChangeStatus(ticket, status == 'waiting' ? 'washing' : 'ready'); }
-                      : null,
-                );
-              },
-            ),
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    itemCount: rows.length,
+                    itemBuilder: (context, index) {
+                      final ticket = rows[index];
+                      final ticketStatus = ticket['status'].toString();
+                      return _TicketCard(key: ValueKey(ticket['id']), ticket: ticket, status: ticketStatus,
+                        onTap: () => _openTicketDetails(context, ticket),
+                        quickAction: ticketStatus == 'waiting' || ticketStatus == 'washing'
+                            ? () async { await _advanceFromBoard(ticket, ticketStatus == 'waiting' ? 'washing' : 'ready'); }
+                            : null);
+                    },
+                  ),
           ),
         ],
       ),
@@ -1220,7 +1194,7 @@ class _ActiveBoardState extends State<_ActiveBoard> {
     final status = ticket['status']?.toString() ?? '';
     final pickup = ticket['pickup_address']?.toString().trim().isNotEmpty == true;
     Future<void> advanceAndClose(BuildContext sheet, String next) async {
-      final changed = await onChangeStatus(ticket, next);
+      final changed = await _advanceFromBoard(ticket, next);
       if (changed && sheet.mounted) Navigator.pop(sheet);
     }
     Map<String, dynamic>? vehicle;
@@ -1263,6 +1237,14 @@ class _ActiveBoardState extends State<_ActiveBoard> {
                 style: Theme.of(sheetContext).textTheme.titleLarge,
               ),
               const SizedBox(height: 12),
+              if (status == 'ready' && !pickup) ...[
+                DeliveryActionButtons(
+                  whatsappAvailable: deliveryWhatsAppNumber(ticket['customer_phone']) != null,
+                  onDelivery: (sendWhatsApp) => _deliver(sheetContext, this.context, ticket,
+                    points >= target && target > 0, sendWhatsApp: sendWhatsApp),
+                ),
+                const SizedBox(height: 12),
+              ],
               _detail(context.l10n.text('service'), ticketServiceLabel(ticket)),
               _detail(context.l10n.text('price'), money(ticket['price'])),
               _detail(context.l10n.text('customer'), ticket['customer_name']),
@@ -1309,10 +1291,10 @@ class _ActiveBoardState extends State<_ActiveBoard> {
                 WorkflowActionButton(
                   outlined: true,
                   action: () async {
-                    final updated = await onChangeStatus(ticket, 'ready');
+                    final updated = await _advanceFromBoard(ticket, 'ready');
                     if (updated) {
                       if (sheetContext.mounted) Navigator.pop(sheetContext);
-                      if (context.mounted) await _sendReadyMessage(context, ticket);
+                      if (mounted) await _sendReadyMessage(this.context, ticket);
                     }
                   },
                   icon: Icons.chat,
@@ -1325,17 +1307,7 @@ class _ActiveBoardState extends State<_ActiveBoard> {
                   icon: Icons.delivery_dining,
                   label: sheetContext.l10n.text('returning'),
                 ),
-              if (status == 'ready' && !pickup)
-                WorkflowActionButton(
-                  action: () => _deliver(
-                    sheetContext,
-                    context,
-                    ticket,
-                    points >= target && target > 0,
-                  ),
-                  icon: Icons.car_rental,
-                  label: sheetContext.l10n.text('deliver_car'),
-                ),
+
             ],
           ),
         ),
@@ -1347,8 +1319,11 @@ class _ActiveBoardState extends State<_ActiveBoard> {
     BuildContext context,
     BuildContext dashboardContext,
     Map<String, dynamic> ticket,
-    bool loyaltyAvailable,
-  ) async {
+    bool loyaltyAvailable, {
+    required bool sendWhatsApp,
+  }) async {
+    final phone = deliveryWhatsAppNumber(ticket['customer_phone']);
+    if (sendWhatsApp && phone == null) return;
     final method = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
@@ -1375,10 +1350,10 @@ class _ActiveBoardState extends State<_ActiveBoard> {
       );
       if (delivered) {
         if (context.mounted) Navigator.pop(context);
-        if (!dashboardContext.mounted) return;
+        if (!sendWhatsApp || phone == null || !dashboardContext.mounted) return;
         await launchWhatsApp(
           dashboardContext,
-          ticket['customer_phone']?.toString() ?? '',
+          phone,
           digitalInvoiceMessage(
             dashboardContext.l10n,
             washName: wash['name']?.toString() ?? 'OtoWash',
@@ -1437,16 +1412,13 @@ Widget _detail(String label, Object? value) => Padding(
 
 class _TicketCard extends StatelessWidget {
   const _TicketCard({
-    super.key,
-    required this.ticket,
-    required this.status,
-    required this.onTap,
-    this.quickAction,
+    super.key, required this.ticket, required this.status,
+    required this.onTap, this.quickAction,
   });
 
   final Map<String, dynamic> ticket;
   final String status;
-  final VoidCallback onTap;
+  final Future<void> Function() onTap;
   final Future<void> Function()? quickAction;
 
   @override
@@ -1456,89 +1428,72 @@ class _TicketCard extends StatelessWidget {
       'ready' => ticket['ready_at'],
       _ => ticket['created_at'],
     };
+    final stageColor = ticketStatusForeground(status);
+    final elapsed = elapsedLabel(startedAt, minuteUnit: context.l10n.text('minutes_short'));
+    final reducedMotion = MediaQuery.of(context).disableAnimations;
+    final pickup = ticket['pickup_address']?.toString().trim().isNotEmpty == true;
     Widget content = InkWell(
-      onTap: onTap,
+      onTap: () => unawaited(onTap()),
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(9),
+        constraints: const BoxConstraints(minHeight: 72),
+        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: dashboardPanel,
-          border: Border.all(color: ticketStatusForeground(status).withValues(alpha: .7)),
+          border: Border.all(color: stageColor.withValues(alpha: .7)),
           borderRadius: BorderRadius.circular(12),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Text(
-              ticket['plate_number']?.toString() ?? '—',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w900,
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(ticket['plate_number']?.toString() ?? '—', maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16, height: 1.15, color: dashboardText, fontWeight: FontWeight.w900)),
+                  Text(ticket['car_info']?.toString().trim().isNotEmpty == true ? ticket['car_info'].toString() : '—',
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, height: 1.15, color: dashboardMuted)),
+                  const SizedBox(height: 3),
+                  Row(children: [
+                    if (status == 'waiting')
+                      reducedMotion ? Icon(Icons.access_time, size: 16, color: stageColor) : const BouncingClockWidget(),
+                    if (status == 'washing') Icon(Icons.water_drop, size: 16, color: stageColor),
+                    if (status == 'ready') Icon(Icons.check_circle, size: 16, color: stageColor),
+                    const SizedBox(width: 4),
+                    Expanded(flex: 2, child: FittedBox(
+                      fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart,
+                      child: Text(context.l10n.text(status), maxLines: 1, softWrap: false,
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: stageColor)),
+                    )),
+                    const SizedBox(width: 6),
+                    Expanded(flex: 2, child: FittedBox(
+                      fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerEnd,
+                      child: Text(elapsed, maxLines: 1, softWrap: false,
+                        style: TextStyle(fontSize: 12, color: stageColor)),
+                    )),
+                  ]),
+                ],
               ),
             ),
-            Text(
-              ticket['car_info']?.toString().trim().isNotEmpty == true
-                  ? ticket['car_info'].toString()
-                  : '—',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, color: Colors.white),
+            const SizedBox(width: 8),
+            WorkflowActionButton(
+              compact: true,
+              action: quickAction ?? onTap,
+              label: context.l10n.text(status == 'waiting' ? 'compact_start'
+                  : status == 'washing' ? 'compact_ready'
+                  : pickup ? 'compact_return' : 'compact_deliver'),
+              icon: status == 'waiting' ? Icons.play_arrow : status == 'washing' ? Icons.check
+                  : pickup ? Icons.delivery_dining : Icons.car_rental,
             ),
-            Row(
-              children: [
-                if (status == 'waiting')
-                  MediaQuery.of(context).disableAnimations
-                      ? const Icon(Icons.access_time, size: 16, color: Colors.white)
-                      : const BouncingClockWidget(),
-                if (status == 'washing')
-                  const Icon(Icons.water_drop, size: 16, color: Colors.white),
-                if (status == 'ready')
-                  const Icon(Icons.check_circle, size: 16, color: Colors.white),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: FittedBox(
-                    alignment: Alignment.centerLeft,
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      context.l10n.text(status),
-                      maxLines: 1,
-                      softWrap: false,
-                      style: const TextStyle(fontSize: 12, color: Colors.white),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 20),
-              child: Text(
-                elapsedLabel(
-                  startedAt,
-                  minuteUnit: context.l10n.text('minutes_short'),
-                ),
-                maxLines: 1,
-                style: const TextStyle(fontSize: 11, color: Colors.white),
-              ),
-            ),
-            if (quickAction != null) ...[
-              const SizedBox(height: 6),
-              SizedBox(
-                width: double.infinity,
-                child: WorkflowActionButton(
-                  action: quickAction,
-                  label: context.l10n.text(status == 'waiting' ? 'start_wash' : 'ready'),
-                  icon: status == 'waiting' ? Icons.play_arrow : Icons.check,
-                ),
-              ),
-            ],
           ],
         ),
       ),
     );
-    if (status == 'washing' && !MediaQuery.of(context).disableAnimations) {
+    if (status == 'washing' && !reducedMotion) {
       content = SoapBubblesOverlay(child: content);
     }
     return content;
@@ -1590,6 +1545,53 @@ class _OwnerError extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+String? deliveryWhatsAppNumber(Object? raw) {
+  var text = raw?.toString().trim() ?? '';
+  for (var digit = 0; digit < 10; digit++) {
+    text = text.replaceAll(String.fromCharCode(0x0660 + digit), '$digit')
+        .replaceAll(String.fromCharCode(0x06f0 + digit), '$digit');
+  }
+  text = text.replaceAll(RegExp(r'[\s().-]'), '');
+  if (!RegExp(r'^\+?\d+$').hasMatch(text)) return null;
+  if (text.startsWith('+')) { text = text.substring(1); }
+  else if (text.startsWith('00')) { text = text.substring(2); }
+  else if (RegExp(r'^0[2-5]\d{9}$').hasMatch(text)) { text = '90${text.substring(1)}'; }
+  else if (RegExp(r'^[2-5]\d{9}$').hasMatch(text)) { text = '90$text'; }
+  return RegExp(r'^[1-9][0-9]{7,14}$').hasMatch(text) ? text : null;
+}
+
+class DeliveryActionButtons extends StatefulWidget {
+  const DeliveryActionButtons({super.key, required this.whatsappAvailable, required this.onDelivery});
+  final bool whatsappAvailable;
+  final Future<void> Function(bool sendWhatsApp) onDelivery;
+  @override
+  State<DeliveryActionButtons> createState() => _DeliveryActionButtonsState();
+}
+class _DeliveryActionButtonsState extends State<DeliveryActionButtons> {
+  bool _running = false;
+  Future<void> _run(bool whatsapp) async {
+    if (_running || (whatsapp && !widget.whatsappAvailable)) return;
+    setState(() => _running = true);
+    try { await widget.onDelivery(whatsapp); }
+    finally { if (mounted) setState(() => _running = false); }
+  }
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      WorkflowActionButton(action: _running ? null : () => _run(false),
+        icon: Icons.check_circle_outline, label: context.l10n.text('delivery_only')),
+      const SizedBox(height: 6),
+      WorkflowActionButton(outlined: true,
+        action: _running || !widget.whatsappAvailable ? null : () => _run(true),
+        icon: Icons.chat, label: context.l10n.text('delivery_whatsapp')),
+      if (!widget.whatsappAvailable)
+        Text(context.l10n.text('valid_phone_required'), style: const TextStyle(color: dashboardMuted, fontSize: 12)),
+    ],
   );
 }
 
@@ -1722,10 +1724,9 @@ class _AppointmentsTab extends StatelessWidget {
                         ),
                       ],
                       if (ticket['status'] == 'returning')
-                        WorkflowActionButton(
-                          action: () => _finishPickup(context, ticket),
-                          icon: Icons.check_circle_outline,
-                          label: context.l10n.text('delivered'),
+                        DeliveryActionButtons(
+                          whatsappAvailable: deliveryWhatsAppNumber(ticket['customer_phone']) != null,
+                          onDelivery: (sendWhatsApp) => _finishPickup(context, ticket, sendWhatsApp: sendWhatsApp),
                         ),
                     ],
                   ),
@@ -1739,8 +1740,11 @@ class _AppointmentsTab extends StatelessWidget {
 
   Future<void> _finishPickup(
     BuildContext context,
-    Map<String, dynamic> ticket,
-  ) async {
+    Map<String, dynamic> ticket, {
+    required bool sendWhatsApp,
+  }) async {
+    final phone = deliveryWhatsAppNumber(ticket['customer_phone']);
+    if (sendWhatsApp && phone == null) return;
     Map<String, dynamic>? vehicle;
     try {
       vehicle = await client
@@ -1785,10 +1789,10 @@ class _AppointmentsTab extends StatelessWidget {
         'delivered',
         paymentMethod: method,
       );
-      if (delivered && context.mounted) {
+      if (delivered && sendWhatsApp && phone != null && context.mounted) {
         await launchWhatsApp(
           context,
-          ticket['customer_phone']?.toString() ?? '',
+          phone,
           digitalInvoiceMessage(
             context.l10n,
             washName: wash['name']?.toString() ?? 'OtoWash',
