@@ -2386,12 +2386,6 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    ExpansionTile(
-                      initiallyExpanded: false,
-                      title: Text(context.l10n.text('additional_details')),
-                      tilePadding: EdgeInsets.zero,
-                      childrenPadding: const EdgeInsets.only(bottom: 12),
-                      children: [
                     TextFormField(
                       controller: _customerName,
                       decoration: InputDecoration(
@@ -2414,8 +2408,6 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                       decoration: InputDecoration(
                         labelText: context.l10n.text('notes_optional'),
                       ),
-                    ),
-                      ],
                     ),
                           ],
                         ),
@@ -2864,26 +2856,32 @@ class _WashSettingsSheetState extends State<WashSettingsSheet> {
                     value: _busy,
                     onChanged: (value) => setState(() => _busy = value),
                   ),
-                  Text(
-                    context.l10n.text('staff_permissions'),
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  if (_staffPermissions.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text(context.l10n.text('staff_permissions_empty')),
+                  ExpansionTile(
+                    key: const ValueKey('staff-permissions'),
+                    initiallyExpanded: false,
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: EdgeInsets.zero,
+                    title: Text(
+                      context.l10n.text('staff_permissions'),
+                      style: Theme.of(context).textTheme.titleSmall,
                     ),
-                  ..._staffPermissions.entries.map(
-                    (permission) => SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        _staffPermissionLabel(context, permission.key),
+                    children: [
+                      if (_staffPermissions.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(context.l10n.text('staff_permissions_empty')),
+                        ),
+                      ..._staffPermissions.entries.map(
+                        (permission) => SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(_staffPermissionLabel(context, permission.key)),
+                          value: permission.value == true,
+                          onChanged: (value) => setState(
+                            () => _staffPermissions[permission.key] = value,
+                          ),
+                        ),
                       ),
-                      value: permission.value == true,
-                      onChanged: (value) => setState(
-                        () => _staffPermissions[permission.key] = value,
-                      ),
-                    ),
+                    ],
                   ),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -2975,6 +2973,16 @@ Widget _settingField(
   ),
 );
 
+double? parseServiceAmount(String? raw) {
+  var text = (raw ?? '').trim().replaceAll(',', '.').replaceAll('٫', '.');
+  for (var digit = 0; digit < 10; digit++) {
+    text = text.replaceAll(String.fromCharCode(0x0660 + digit), '$digit')
+        .replaceAll(String.fromCharCode(0x06f0 + digit), '$digit');
+  }
+  final value = double.tryParse(text);
+  return value != null && value.isFinite && value >= 0 ? value : null;
+}
+
 class ServicePackageEditor extends StatefulWidget {
   const ServicePackageEditor({
     super.key,
@@ -3002,129 +3010,115 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
   }
 
   Future<void> _edit([Map<String, dynamic>? service]) async {
+    final formKey = GlobalKey<FormState>();
     final name = TextEditingController(text: service?['name']?.toString());
-    final base = TextEditingController(text: service?['price']?.toString());
-    final sedan = TextEditingController(
-      text: service?['price_sedan']?.toString(),
-    );
-    final suv = TextEditingController(text: service?['price_suv']?.toString());
-    final pickup = TextEditingController(
-      text: service?['price_pickup']?.toString(),
-    );
-    final fee = TextEditingController(
-      text: service?['pickup_delivery_fee']?.toString(),
-    );
-    final discount = TextEditingController(
-      text: service?['discount_percent']?.toString() ?? '0',
-    );
+    final sedan = TextEditingController(text: (service?['price_sedan'] ?? service?['price'])?.toString());
+    final suv = TextEditingController(text: (service?['price_suv'] ?? service?['price'])?.toString());
+    final pickup = TextEditingController(text: (service?['price_pickup'] ?? service?['price'])?.toString());
+    final fee = TextEditingController(text: service?['pickup_delivery_fee']?.toString() ?? '0');
+    final discount = TextEditingController(text: service?['discount_percent']?.toString() ?? '0');
     final save = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          context.l10n.text(
-            service == null ? 'add_wash_service' : 'edit_wash_service',
-          ),
-        ),
+      builder: (dialogContext) => AlertDialog(
+        title: Text(dialogContext.l10n.text(service == null ? 'add_wash_service' : 'edit_wash_service')),
         content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: name,
-                decoration: InputDecoration(
-                  labelText: context.l10n.text('service_name'),
-                ),
-              ),
-              for (final entry in [
-                (context.l10n.text('base_price'), base),
-                (context.l10n.text('sedan'), sedan),
-                (context.l10n.text('suv'), suv),
-                (context.l10n.text('pickup'), pickup),
-                (context.l10n.text('pickup_delivery_fee'), fee),
-                (context.l10n.text('discount_percentage'), discount),
-              ])
-                TextField(
-                  controller: entry.$2,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: name, decoration: InputDecoration(labelText: dialogContext.l10n.text('service_name'))),
+                for (final entry in [
+                  (dialogContext.l10n.text('sedan'), sedan),
+                  (dialogContext.l10n.text('suv'), suv),
+                  (dialogContext.l10n.text('pickup'), pickup),
+                  (dialogContext.l10n.text('pickup_delivery_fee'), fee),
+                ])
+                  TextFormField(
+                    controller: entry.$2,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(labelText: entry.$1),
+                    validator: (value) => parseServiceAmount(value) == null
+                        ? dialogContext.l10n.text('service_price_invalid') : null,
                   ),
-                  decoration: InputDecoration(labelText: entry.$1),
+                TextFormField(
+                  controller: discount,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(labelText: dialogContext.l10n.text('discount_percentage')),
+                  validator: (value) {
+                    final percent = parseServiceAmount(value);
+                    if (percent == null || percent > 100 ||
+                        (percent * 100 - (percent * 100).roundToDouble()).abs() > 1e-8) {
+                      return dialogContext.l10n.text('discount_percentage_invalid');
+                    }
+                    return null;
+                  },
                 ),
-            ],
+              ],
+            ),
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.l10n.text('cancel')),
-          ),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(dialogContext.l10n.text('cancel'))),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.l10n.text('save')),
+            onPressed: () {
+              if (formKey.currentState!.validate()) Navigator.pop(dialogContext, true);
+            },
+            child: Text(dialogContext.l10n.text('save')),
           ),
         ],
       ),
     );
     if (save == true && name.text.trim().isNotEmpty) {
-      final discountPercent = double.tryParse(discount.text.trim());
-      if (discountPercent == null ||
-          discountPercent < 0 ||
-          discountPercent > 100 ||
-          discountPercent * 100 != (discountPercent * 100).roundToDouble()) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(context.l10n.text('discount_percentage_invalid')),
-            ),
-          );
+      try {
+        final sedanPrice = parseServiceAmount(sedan.text)!;
+        final discountPercent = parseServiceAmount(discount.text)!;
+        final data = {
+          'wash_id': widget.washId,
+          'name': name.text.trim(),
+          'price': sedanPrice,
+          'price_sedan': sedanPrice,
+          'price_suv': parseServiceAmount(suv.text)!,
+          'price_pickup': parseServiceAmount(pickup.text)!,
+          'pickup_delivery_fee': parseServiceAmount(fee.text)!,
+          if (service == null || service.containsKey('discount_percent') || discountPercent > 0)
+            'discount_percent': discountPercent,
+        };
+        if (service == null) {
+          await widget.client.from('wash_services').insert(data);
+        } else {
+          await widget.client.from('wash_services').update(data).eq('id', service['id']);
         }
-      } else {
-        try {
-          final data = {
-            'wash_id': widget.washId,
-            'name': name.text.trim(),
-            'price': asDouble(base.text),
-            'price_sedan': asDouble(sedan.text),
-            'price_suv': asDouble(suv.text),
-            'price_pickup': asDouble(pickup.text),
-            'pickup_delivery_fee': asDouble(fee.text),
-            if (service == null ||
-                service.containsKey('discount_percent') ||
-                discountPercent > 0)
-              'discount_percent': discountPercent,
-          };
-          if (service == null) {
-            await widget.client.from('wash_services').insert(data);
-          } else {
-            await widget.client
-                .from('wash_services')
-                .update(data)
-                .eq('id', service['id']);
-          }
-          if (mounted) setState(() => _services = _load());
-        } catch (error) {
-          if (mounted) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text(error.toString())));
-          }
-        }
+        if (mounted) setState(() => _services = _load());
+      } catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
-    for (final controller in [name, base, sedan, suv, pickup, fee, discount]) {
+    for (final controller in [name, sedan, suv, pickup, fee, discount]) {
       controller.dispose();
     }
   }
 
   @override
-  Widget build(BuildContext context) => ExpansionTile(
-    tilePadding: EdgeInsets.zero,
-    title: Text(context.l10n.text('services_package_prices')),
-    trailing: IconButton(
-      tooltip: context.l10n.text('add_service'),
-      onPressed: () => _edit(),
-      icon: const Icon(Icons.add),
-    ),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      OutlinedButton(
+        key: const ValueKey('add-service-heading'),
+        onPressed: () => _edit(),
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+        child: Row(
+          children: [
+            Expanded(child: Text(context.l10n.text('services_package_prices'))),
+            const SizedBox(width: 8),
+            const Icon(Icons.add),
+          ],
+        ),
+      ),
+      ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: Text(context.l10n.text('existing_services')),
+        children: [
       FutureBuilder<List<Map<String, dynamic>>>(
         future: _services,
         builder: (context, snapshot) {
@@ -3153,9 +3147,9 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
                   ),
                   subtitle: Text(
                     [
-                      '${context.l10n.text('sedan')} ${money(service['price_sedan'])} · '
-                          '${context.l10n.text('suv')} ${money(service['price_suv'])} · '
-                          '${context.l10n.text('pickup')} ${money(service['price_pickup'])}',
+                      '${context.l10n.text('sedan')} ${money(service['price_sedan'] ?? service['price'])} · '
+                          '${context.l10n.text('suv')} ${money(service['price_suv'] ?? service['price'])} · '
+                          '${context.l10n.text('pickup')} ${money(service['price_pickup'] ?? service['price'])}',
                       if (asDouble(service['discount_percent']) > 0)
                         context.l10n
                             .text('discount_offer')
@@ -3173,6 +3167,8 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
             ],
           );
         },
+      ),
+        ],
       ),
     ],
   );
