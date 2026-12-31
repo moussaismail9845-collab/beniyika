@@ -40,7 +40,11 @@ void main() {
     await tester.tap(find.byKey(const ui.ValueKey('cash-tab-2')));
     await tester.pumpAndSettle();
     expect(close.hitTestable(), findsOneWidget);
-    await tester.tap(close);
+    // PostgREST may decode results outside the widget test's fake clock.
+    await tester.runAsync(() async {
+      await tester.tap(close);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
     await tester.pumpAndSettle();
     expect(find.text(l10n.text('daily_closing')), findsOneWidget);
     await tester.tap(find.text(l10n.text('cancel')));
