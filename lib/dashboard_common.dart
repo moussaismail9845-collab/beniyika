@@ -677,10 +677,11 @@ Future<void> launchWhatsApp(
 }
 
 class AccountSettingsPanel extends StatefulWidget {
-  const AccountSettingsPanel({super.key, required this.client, this.onBusinessSettings, this.onSignOut});
+  const AccountSettingsPanel({super.key, required this.client, this.onBusinessSettings, this.onSignOut, this.businessExtra});
   final SupabaseClient client;
   final VoidCallback? onBusinessSettings;
   final Future<void> Function()? onSignOut;
+  final Widget? businessExtra;
   @override
   State<AccountSettingsPanel> createState() => _AccountSettingsPanelState();
 }
@@ -736,6 +737,7 @@ class _AccountSettingsPanelState extends State<AccountSettingsPanel> {
           trailing: const Icon(Icons.chevron_right),
           onTap: widget.onBusinessSettings,
         )),
+        if (widget.businessExtra != null) widget.businessExtra!,
         const SizedBox(height: 12),
       ],
       Text(l10n.text('account_settings'), style: Theme.of(context).textTheme.titleMedium),
