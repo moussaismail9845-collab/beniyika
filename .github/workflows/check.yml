@@ -12,3 +12,5 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: flutter build web --no-wasm-dry-run
+      - run: python3 tools/prepare_web_release.py build/web "$GITHUB_SHA"
+      - run: node --test test/web/release_loader.test.cjs
