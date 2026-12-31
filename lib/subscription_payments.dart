@@ -318,9 +318,11 @@ class _AdminSubscriptionsPageState extends State<AdminSubscriptionsPage> {
       final data=await _read();
       if(mounted)setState((){_data=data;_error=false;});
     }catch(_){
-      if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content:Text(context.l10n.text('sub_action_failed')),
-      ));
+      if(mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content:Text(context.l10n.text('sub_action_failed')),
+        ));
+      }
     }finally{if(mounted)setState(()=>_busy=false);}
   }
 
