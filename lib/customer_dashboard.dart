@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
@@ -13,6 +14,31 @@ import 'dashboard_common.dart';
 const _initialQueryTimeout = Duration(seconds: 20);
 const _locationCallTimeout = Duration(seconds: 15);
 const _washPageSize = 12;
+
+/// Reverse geocoding is optional: the user's GPS fix remains useful even
+/// when the platform has no native geocoding implementation.
+Future<String?> customerCityFromCoordinates({
+  required double latitude,
+  required double longitude,
+  required bool supportsReverseGeocoding,
+  required Future<List<Placemark>> Function(double, double) reverseGeocode,
+}) async {
+  if (!supportsReverseGeocoding) return null;
+  try {
+    final places = await reverseGeocode(
+      latitude,
+      longitude,
+    ).timeout(_locationCallTimeout);
+    final place = places.firstOrNull;
+    final locality = place?.locality?.trim();
+    if (locality != null && locality.isNotEmpty) return locality;
+    final district = place?.subAdministrativeArea?.trim();
+    return district != null && district.isNotEmpty ? district : null;
+  } catch (_) {
+    // Reverse lookup failure must not discard a successful GPS fix.
+    return null;
+  }
+}
 
 class _WashPage {
   const _WashPage(this.rows, this.hasMore);
@@ -53,6 +79,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   int _washRequestId = 0;
   bool _hasMoreWashes = false;
   bool _loadingWashes = false;
+  bool _locationAttempted = false;
+  bool _locating = false;
 
   @override
   void initState() {
@@ -119,7 +147,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             .showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
-    unawaited(_detectLocation());
+    if (mounted && !_locationAttempted) unawaited(_detectLocation());
   }
 
   Future<_WashPage> _fetchWashPage(int page) async {
@@ -174,6 +202,12 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   }
 
   Future<void> _detectLocation() async {
+    if (!mounted || _locating) return;
+    _locationAttempted = true;
+    setState(() {
+      _locating = true;
+      _locationMessage = null;
+    });
     try {
       if (!await Geolocator.isLocationServiceEnabled().timeout(
         _locationCallTimeout,
@@ -208,23 +242,33 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       final position = await Geolocator.getCurrentPosition().timeout(
         _locationCallTimeout,
       );
-      final placemarks = await Geocoding()
-          .placemarkFromCoordinates(position.latitude, position.longitude)
-          .timeout(_locationCallTimeout);
-      final place = placemarks.firstOrNull;
       if (!mounted) return;
-      final detectedCity = place?.locality ?? place?.subAdministrativeArea;
+      // Commit the GPS fix immediately, before any optional city lookup.
+      setState(() => _position = position);
+      final detectedCity = await customerCityFromCoordinates(
+        latitude: position.latitude,
+        longitude: position.longitude,
+        supportsReverseGeocoding: !kIsWeb,
+        reverseGeocode: (latitude, longitude) =>
+            Geocoding().placemarkFromCoordinates(latitude, longitude),
+      );
+      if (!mounted) return;
       final cityChanged = detectedCity != _city;
       setState(() {
-        _position = position;
         _city = detectedCity;
         _locationMessage = _city == null
             ? context.l10n.text('location_city_unknown')
             : null;
       });
       if (cityChanged && !_showAllCities) unawaited(_loadWashPage(0));
-    } catch (error) {
-      if (mounted) setState(() => _locationMessage = error.toString());
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _locationMessage = context.l10n.text('location_update_failed'),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _locating = false);
     }
   }
 
@@ -247,6 +291,9 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       if (distanceA != null && distanceB != null) {
         return distanceA.compareTo(distanceB);
       }
+      // Known distances come before washes with missing GPS coordinates.
+      if (distanceA != null) return -1;
+      if (distanceB != null) return 1;
       final sameCityA =
           a['city']?.toString().toLowerCase() == _city?.toLowerCase();
       final sameCityB =
@@ -279,8 +326,13 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     return _tickets.where((ticket) {
       final status = ticket['status'];
       if (const [
-        'booked', 'waiting', 'washing', 'ready',
-        'picking_up', 'at_wash', 'returning',
+        'booked',
+        'waiting',
+        'washing',
+        'ready',
+        'picking_up',
+        'at_wash',
+        'returning',
       ].contains(status)) {
         return true;
       }
@@ -420,36 +472,41 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       if (!mounted) return;
       final result = await showDialog<_AppointmentDraft>(
         context: context,
-        builder: (context) =>
-            _BookAppointmentDialog(
-              wash: wash,
-              services: services,
-              user: widget.user,
-            ),
+        builder: (context) => _BookAppointmentDialog(
+          wash: wash,
+          services: services,
+          user: widget.user,
+        ),
       );
       if (result == null) return;
-      final insertedTicket = await widget.client.from('wash_tickets').insert({
-        'wash_id': wash['id'],
-        'customer_id': widget.user.id,
-        'customer_name': result.customerName,
-        'customer_phone': result.customerPhone,
-        'plate_number': result.plate.toUpperCase(),
-        'car_info': result.carInfo.isEmpty ? null : result.carInfo,
-        if (result.pickupAddress != null)
-          'pickup_address': result.pickupAddress,
-        'car_size': result.carSize,
-        'service_name': result.serviceName,
-        'service_names': result.serviceNames,
-        'price': result.price,
-        'status': 'booked',
-        'is_appointment': true,
-        'scheduled_time': result.scheduledTime.toUtc().toIso8601String(),
-        'notes': result.notes.isEmpty ? null : result.notes,
-        if (result.pickupLat != null) 'pickup_lat': result.pickupLat,
-        if (result.pickupLng != null) 'pickup_lng': result.pickupLng,
-        if (result.pickupEndTime != null)
-          'pickup_end_time': result.pickupEndTime!.toUtc().toIso8601String(),
-      }).select('track_token').single();
+      final insertedTicket = await widget.client
+          .from('wash_tickets')
+          .insert({
+            'wash_id': wash['id'],
+            'customer_id': widget.user.id,
+            'customer_name': result.customerName,
+            'customer_phone': result.customerPhone,
+            'plate_number': result.plate.toUpperCase(),
+            'car_info': result.carInfo.isEmpty ? null : result.carInfo,
+            if (result.pickupAddress != null)
+              'pickup_address': result.pickupAddress,
+            'car_size': result.carSize,
+            'service_name': result.serviceName,
+            'service_names': result.serviceNames,
+            'price': result.price,
+            'status': 'booked',
+            'is_appointment': true,
+            'scheduled_time': result.scheduledTime.toUtc().toIso8601String(),
+            'notes': result.notes.isEmpty ? null : result.notes,
+            if (result.pickupLat != null) 'pickup_lat': result.pickupLat,
+            if (result.pickupLng != null) 'pickup_lng': result.pickupLng,
+            if (result.pickupEndTime != null)
+              'pickup_end_time': result.pickupEndTime!
+                  .toUtc()
+                  .toIso8601String(),
+          })
+          .select('track_token')
+          .single();
       if (mounted) {
         final token = insertedTicket['track_token']?.toString() ?? '';
         ScaffoldMessenger.of(context).showSnackBar(
@@ -506,7 +563,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         actions: [
           IconButton(
             tooltip: context.l10n.text('refresh_location'),
-            onPressed: _detectLocation,
+            onPressed: _locating ? null : _detectLocation,
             icon: const Icon(Icons.my_location),
           ),
           const LanguageSwitcher(),
@@ -1149,9 +1206,8 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
       });
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString())),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
   }
@@ -1290,10 +1346,12 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
               title: Text(service['name']?.toString() ?? ''),
               subtitle: asDouble(service['discount_percent']) > 0
                   ? Text(
-                      context.l10n.text('discount_offer').replaceAll(
-                        '{percent}',
-                        percentageText(service['discount_percent']),
-                      ),
+                      context.l10n
+                          .text('discount_offer')
+                          .replaceAll(
+                            '{percent}',
+                            percentageText(service['discount_percent']),
+                          ),
                     )
                   : null,
               onChanged: (selected) {
@@ -1342,7 +1400,9 @@ class _BookAppointmentDialogState extends State<_BookAppointmentDialog> {
                   ),
                 ),
                 if (_pickupLat != null && _pickupLng != null)
-                  Text('${_pickupLat!.toStringAsFixed(6)}, ${_pickupLng!.toStringAsFixed(6)}'),
+                  Text(
+                    '${_pickupLat!.toStringAsFixed(6)}, ${_pickupLng!.toStringAsFixed(6)}',
+                  ),
               ],
             ),
           if (_pickupRequested)
