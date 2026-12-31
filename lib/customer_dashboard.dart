@@ -11,6 +11,7 @@ import 'app_language.dart';
 import 'app_localizations.dart';
 import 'pwa_install.dart';
 import 'dashboard_common.dart';
+import 'customer_ticket_queries.dart';
 import 'workflow_widgets.dart';
 
 const _initialQueryTimeout = Duration(seconds: 20);
@@ -66,7 +67,17 @@ class CustomerDashboard extends StatefulWidget {
 class _CustomerDashboardState extends State<CustomerDashboard> {
   List<Map<String, dynamic>> _washes = [];
   final _washSearchController = TextEditingController();
+  final _historyScrollController = ScrollController();
   List<Map<String, dynamic>> _tickets = [];
+  CustomerTicketPage _historyPage = const CustomerTicketPage([], null);
+  final List<CustomerTicketCursor?> _historyCursors = [null];
+  int _historyPageIndex = 0;
+  int _historyRequestId = 0;
+  int _ticketsEpoch = 0;
+  bool _loadingHistory = false;
+
+  CustomerTicketQueries get _ticketQueries =>
+      CustomerTicketQueries(widget.client, widget.user.id);
   Set<String> _favorites = {};
   Position? _position;
   String? _city;
@@ -103,6 +114,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     _clock?.cancel();
     _washSearchDebounce?.cancel();
     _washSearchController.dispose();
+    _historyScrollController.dispose();
     super.dispose();
   }
 
@@ -112,23 +124,21 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       _loadError = null;
     });
     final requestId = ++_washRequestId;
+    final ticketsEpoch = ++_ticketsEpoch;
+    ++_historyRequestId;
+    _loadingHistory = false;
     try {
       final results = await Future.wait([
         _fetchWashPage(0),
-        widget.client
-            .from('wash_tickets')
-            .select()
-            .eq('customer_id', widget.user.id)
-            .order('created_at', ascending: false)
-            .limit(500)
-            .timeout(_initialQueryTimeout),
+        _ticketQueries.current(),
+        _ticketQueries.history(),
         widget.client
             .from('customer_favorites')
             .select()
             .eq('customer_id', widget.user.id)
             .timeout(_initialQueryTimeout),
       ]);
-      if (!mounted) return;
+      if (!mounted || ticketsEpoch != _ticketsEpoch) return;
       final washPage = results[0] as _WashPage;
       setState(() {
         if (requestId == _washRequestId) {
@@ -138,14 +148,19 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
           _loadingWashes = false;
         }
         _tickets = (results[1] as List).cast<Map<String, dynamic>>();
-        _favorites = (results[2] as List)
+        _historyPage = results[2] as CustomerTicketPage;
+        _historyPageIndex = 0;
+        _historyCursors
+          ..clear()
+          ..add(null);
+        _favorites = (results[3] as List)
             .map((row) => row['wash_id']?.toString() ?? '')
             .where((id) => id.isNotEmpty)
             .toSet();
         _loading = false;
       });
     } catch (error) {
-      if (mounted) {
+      if (mounted && ticketsEpoch == _ticketsEpoch) {
         setState(() {
           _loading = false;
           _loadError = error;
@@ -160,17 +175,17 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   Future<void> _refreshTickets() async {
     if (_refreshingTickets || _loading) return;
     _refreshingTickets = true;
+    final epoch = _ticketsEpoch;
     try {
-      final rows = await widget.client.from('wash_tickets').select()
-          .eq('customer_id', widget.user.id)
-          .order('created_at', ascending: false)
-          .limit(500).timeout(_initialQueryTimeout);
-      if (!mounted || _loading) return;
-      final next = rows.cast<Map<String, dynamic>>();
+      final next = await _ticketQueries.current();
+      if (!mounted || _loading || epoch != _ticketsEpoch) return;
       final oldStatuses = {for (final ticket in _tickets) ticket['id']: ticket['status']};
       final ready = next.any((ticket) => ticket['status'] == 'ready' &&
           oldStatuses.containsKey(ticket['id']) && oldStatuses[ticket['id']] != 'ready');
       setState(() => _tickets = next);
+      if (_tab == 1 && _historyPageIndex == 0 && !_loadingHistory) {
+        unawaited(_loadHistoryPage(0, quiet: true));
+      }
       if (ready) {
         unawaited(HapticFeedback.lightImpact());
         ScaffoldMessenger.of(context).showSnackBar(
@@ -181,6 +196,44 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       // Keep the last known tickets when connectivity is interrupted.
     } finally {
       _refreshingTickets = false;
+    }
+  }
+
+  Future<void> _loadHistoryPage(int page, {bool quiet = false}) async {
+    if (_loading || _loadingHistory || page < 0) return;
+    final CustomerTicketCursor? cursor;
+    if (page == _historyPageIndex + 1) {
+      cursor = _historyPage.nextCursor;
+      if (cursor == null) return;
+    } else {
+      if (page >= _historyCursors.length) return;
+      cursor = _historyCursors[page];
+    }
+    final requestId = ++_historyRequestId;
+    // Quiet polling preserves the current first page on a network failure.
+    if (!quiet) setState(() => _loadingHistory = true);
+    try {
+      final result = await _ticketQueries.history(after: cursor);
+      if (!mounted || requestId != _historyRequestId || _loading) return;
+      setState(() {
+        _historyPage = result;
+        _historyPageIndex = page;
+        if (_historyCursors.length > page + 1) {
+          _historyCursors.removeRange(page + 1, _historyCursors.length);
+        }
+        if (_historyCursors.length == page) _historyCursors.add(cursor);
+        _loadingHistory = false;
+      });
+      if (!quiet && _historyScrollController.hasClients) {
+        _historyScrollController.jumpTo(0);
+      }
+    } catch (error) {
+      if (!mounted || requestId != _historyRequestId) return;
+      if (!quiet) {
+        setState(() => _loadingHistory = false);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
     }
   }
 
@@ -359,10 +412,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     final now = DateTime.now();
     return _tickets.where((ticket) {
       final status = ticket['status'];
-      if (const [
-        'booked', 'waiting', 'washing', 'ready',
-        'picking_up', 'at_wash', 'returning',
-      ].contains(status)) {
+      if (CustomerTicketQueries.activeStatuses.contains(status)) {
         return true;
       }
       if (status == 'delivered') {
@@ -370,7 +420,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         final completed = dateTime(
           ticket['completed_at'] ?? ticket['created_at'],
         );
-        return completed != null && now.difference(completed).inHours < 6;
+        return completed != null &&
+            completed.isAfter(now.subtract(const Duration(hours: 6)));
       }
       return false;
     }).toList();
@@ -492,16 +543,36 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     );
   }
 
+  Future<List<Map<String, dynamic>>> _recentVehicleSuggestions() async {
+    try {
+      return await _ticketQueries.recentVehicles();
+    } catch (_) {
+      // Suggestions are optional; an interrupted lookup must not prevent a
+      // booking. Reuse the known tickets while preserving their recency.
+      final rows = [..._tickets, ..._historyPage.rows];
+      rows.sort((a, b) => (dateTime(b['created_at']) ??
+              DateTime.fromMillisecondsSinceEpoch(0))
+          .compareTo(dateTime(a['created_at']) ??
+              DateTime.fromMillisecondsSinceEpoch(0)));
+      return rows;
+    }
+  }
+
   Future<void> _book(Map<String, dynamic> wash) async {
     if (_booking) return;
     setState(() => _booking = true);
     try {
-      final services = await widget.client
-          .from('wash_services')
-          .select()
-          .eq('wash_id', wash['id'])
-          .timeout(_initialQueryTimeout);
+      final results = await Future.wait([
+        widget.client
+            .from('wash_services')
+            .select()
+            .eq('wash_id', wash['id'])
+            .timeout(_initialQueryTimeout),
+        _recentVehicleSuggestions(),
+      ]);
       if (!mounted) return;
+      final services = results[0];
+      final recentVehicles = results[1];
       final token = await Navigator.of(context).push<String>(
         MaterialPageRoute(
           fullscreenDialog: true,
@@ -509,7 +580,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             wash: wash,
             services: services,
             user: widget.user,
-            recentTickets: _tickets,
+            recentTickets: recentVehicles,
             onSubmit: (draft, requestId) => _submitBooking(wash, draft, requestId),
           ),
         ),
@@ -647,7 +718,12 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (index) => setState(() => _tab = index),
+        onDestinationSelected: (index) {
+          setState(() => _tab = index);
+          if (index == 1 && _historyPageIndex == 0) {
+            unawaited(_loadHistoryPage(0, quiet: true));
+          }
+        },
         destinations: [
           NavigationDestination(
             icon: Icon(Icons.search),
@@ -983,41 +1059,67 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   }
 
   Widget _history() {
-    final history = _tickets
-        .where(
-          (ticket) =>
-              ticket['status'] == 'delivered' ||
-              ticket['status'] == 'cancelled',
-        )
-        .toList();
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          if (history.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 60),
-              child: Center(child: Text(context.l10n.text('history_empty'))),
-            ),
-          for (final ticket in history)
-            ExpansionTile(
-              leading: const Icon(Icons.directions_car_outlined),
-              title: Text('${ticket['plate_number'] ?? '—'} · ${ticketServiceLabel(ticket)}'),
-              subtitle: Text(
-                '${shortDate(ticket['completed_at'] ?? ticket['created_at'])}'
-                ' · ${paymentMethodLabel(context.l10n, ticket['payment_method'])}'
-                ' · ${money(ticket['price'])}',
-              ),
+    final history = _historyPage.rows;
+    return Column(
+      children: [
+        if (_loadingHistory) const LinearProgressIndicator(),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              controller: _historyScrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(12),
               children: [
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: TicketStageTimeline(ticket: ticket),
-                ),
+                if (history.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 60),
+                    child: Center(child: Text(context.l10n.text('history_empty'))),
+                  ),
+                for (final ticket in history)
+                  ExpansionTile(
+                    leading: const Icon(Icons.directions_car_outlined),
+                    title: Text('${ticket['plate_number'] ?? '—'} · ${ticketServiceLabel(ticket)}'),
+                    subtitle: Text(
+                      '${shortDate(ticket['completed_at'] ?? ticket['created_at'])}'
+                      ' · ${paymentMethodLabel(context.l10n, ticket['payment_method'])}'
+                      ' · ${money(ticket['price'])}',
+                    ),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: TicketStageTimeline(ticket: ticket),
+                      ),
+                    ],
+                  ),
               ],
             ),
-        ],
-      ),
+          ),
+        ),
+        if (history.isNotEmpty || _historyPageIndex > 0)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                key: const ValueKey('customer-history-previous'),
+                tooltip: context.l10n.text('previous_page'),
+                onPressed: _historyPageIndex > 0 && !_loadingHistory
+                    ? () => _loadHistoryPage(_historyPageIndex - 1)
+                    : null,
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Text('${_historyPageIndex + 1}'),
+              IconButton(
+                key: const ValueKey('customer-history-next'),
+                tooltip: context.l10n.text('next_page'),
+                onPressed: _historyPage.nextCursor != null && !_loadingHistory
+                    ? () => _loadHistoryPage(_historyPageIndex + 1)
+                    : null,
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+      ],
     );
   }
 }
