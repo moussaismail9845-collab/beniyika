@@ -45,7 +45,13 @@ void main() {
       await tester.tap(close);
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
-    await tester.pumpAndSettle();
+    // The close action intentionally animates a busy indicator until the
+    // confirmation dialog is dismissed, so do not wait for all animations.
+    for (var frame = 0; frame < 30; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      if (find.text(l10n.text('daily_closing')).evaluate().isNotEmpty) break;
+    }
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text(l10n.text('daily_closing')), findsOneWidget);
     await tester.tap(find.text(l10n.text('cancel')));
     await tester.pumpAndSettle();
