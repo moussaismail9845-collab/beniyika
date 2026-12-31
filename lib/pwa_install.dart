@@ -12,12 +12,14 @@ class PwaInstallAction extends StatefulWidget {
   const PwaInstallAction({
     super.key,
     this.enabled = kIsWeb,
+    this.showLabel = false,
     this.isInstalled = platform.isPwaInstalled,
     this.requestInstall = platform.requestPwaInstall,
     this.watchInstalled = platform.watchPwaInstalled,
   });
 
   final bool enabled;
+  final bool showLabel;
   final bool Function() isInstalled;
   final Future<String> Function() requestInstall;
   final void Function() Function(void Function()) watchInstalled;
@@ -81,16 +83,30 @@ class _PwaInstallActionState extends State<PwaInstallAction> {
   @override
   Widget build(BuildContext context) {
     if (!widget.enabled || _installed) return const SizedBox.shrink();
+    final icon = _busy
+        ? const SizedBox(
+            height: 20,
+            width: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : const Icon(Icons.install_mobile);
+    if (widget.showLabel) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: OutlinedButton.icon(
+          onPressed: _busy ? null : _install,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(48),
+          ),
+          icon: icon,
+          label: Text(context.l10n.text('pwa_install_action')),
+        ),
+      );
+    }
     return IconButton(
       tooltip: context.l10n.text('pwa_install'),
       onPressed: _busy ? null : _install,
-      icon: _busy
-          ? const SizedBox(
-              height: 20,
-              width: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : const Icon(Icons.install_mobile),
+      icon: icon,
     );
   }
 }

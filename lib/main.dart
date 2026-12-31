@@ -507,7 +507,6 @@ class _AuthScreenState extends State<AuthScreen> {
                           icon: const Icon(Icons.help_outline),
                           label: Text(context.l10n.text('guide')),
                         ),
-                        const PwaInstallAction(),
                         const LanguageSwitcher(),
                       ],
                     ),
@@ -543,6 +542,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 : l10n.text('login_subtitle'),
             style: const TextStyle(color: dashboardMuted, fontSize: 16),
           ),
+          const PwaInstallAction(showLabel: true),
           const SizedBox(height: 26),
           Form(
             key: _formKey,

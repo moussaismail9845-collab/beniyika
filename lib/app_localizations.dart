@@ -174,6 +174,7 @@ class AppLocalizations {
   static const _strings = <String, Map<String, String>>{
     'tr': {
       'pwa_install': 'OtoWash uygulamasını yükle',
+      'pwa_install_action': 'Uygulamayı yükle',
       'pwa_manual_install': 'Tarayıcınızın menüsünü açın ve “Uygulamayı yükle” veya “Ana ekrana ekle” seçeneğini seçin. iPhone veya iPad’de Safari’nin Paylaş menüsünden “Ana Ekrana Ekle”yi seçin.',
       'pwa_close': 'Kapat',
       'welcome_back': 'Tekrar hoş geldiniz',
@@ -252,6 +253,7 @@ class AppLocalizations {
     },
     'ar': {
       'pwa_install': 'تثبيت OtoWash',
+      'pwa_install_action': 'ثبت التطبيق',
       'pwa_manual_install': 'افتح قائمة المتصفح واختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية». على آيفون أو آيباد، افتح قائمة المشاركة في سفاري واختر «إضافة إلى الشاشة الرئيسية».',
       'pwa_close': 'إغلاق',
       'welcome_back': 'مرحباً بعودتك',
@@ -332,6 +334,7 @@ class AppLocalizations {
     },
     'en': {
       'pwa_install': 'Install OtoWash',
+      'pwa_install_action': 'Install app',
       'pwa_manual_install': 'Open your browser menu and choose “Install app” or “Add to home screen”. On iPhone or iPad, use Safari’s Share menu and choose “Add to Home Screen”.',
       'pwa_close': 'Close',
       'welcome_back': 'Welcome back',
@@ -410,6 +413,7 @@ class AppLocalizations {
     },
     'de': {
       'pwa_install': 'OtoWash installieren',
+      'pwa_install_action': 'App installieren',
       'pwa_manual_install': 'Öffnen Sie das Browsermenü und wählen Sie „App installieren“ oder „Zum Startbildschirm hinzufügen“. Auf iPhone oder iPad wählen Sie im Teilen-Menü von Safari „Zum Home-Bildschirm“.',
       'pwa_close': 'Schließen',
       'welcome_back': 'Willkommen zurück',
@@ -489,6 +493,7 @@ class AppLocalizations {
     },
     'fr': {
       'pwa_install': 'Installer OtoWash',
+      'pwa_install_action': 'Installer l’application',
       'pwa_manual_install': 'Ouvrez le menu du navigateur et choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ». Sur iPhone ou iPad, utilisez le menu Partager de Safari puis « Sur l’écran d’accueil ».',
       'pwa_close': 'Fermer',
       'welcome_back': 'Heureux de vous revoir',
@@ -570,6 +575,7 @@ class AppLocalizations {
     },
     'es': {
       'pwa_install': 'Instalar OtoWash',
+      'pwa_install_action': 'Instalar aplicación',
       'pwa_manual_install': 'Abra el menú del navegador y elija «Instalar aplicación» o «Añadir a la pantalla de inicio». En iPhone o iPad, use el menú Compartir de Safari y elija «Añadir a pantalla de inicio».',
       'pwa_close': 'Cerrar',
       'welcome_back': 'Qué bueno verte de nuevo',
@@ -650,6 +656,7 @@ class AppLocalizations {
     },
     'nl': {
       'pwa_install': 'OtoWash installeren',
+      'pwa_install_action': 'App installeren',
       'pwa_manual_install': 'Open het browsermenu en kies ‘App installeren’ of ‘Toevoegen aan startscherm’. Gebruik op iPhone of iPad het deelmenu van Safari en kies ‘Zet op beginscherm’.',
       'pwa_close': 'Sluiten',
       'welcome_back': 'Welkom terug',

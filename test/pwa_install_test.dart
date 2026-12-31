@@ -32,7 +32,12 @@ void main() {
       final l10n = AppLocalizations(locale);
       expect(l10n.text('pwa_install'), contains('OtoWash'));
       expect(l10n.text('signup_subtitle'), contains('OtoWash'));
-      for (final key in ['pwa_install', 'pwa_manual_install', 'pwa_close']) {
+      for (final key in [
+        'pwa_install',
+        'pwa_install_action',
+        'pwa_manual_install',
+        'pwa_close',
+      ]) {
         expect(l10n.text(key), isNot(key));
         if (locale.languageCode != 'en') {
           expect(
@@ -42,6 +47,50 @@ void main() {
         }
       }
     }
+  });
+
+  testWidgets(
+    'labeled first-screen action is visible in Arabic and taps once',
+    (tester) async {
+      var requests = 0;
+      await mount(
+        tester,
+        PwaInstallAction(
+          enabled: true,
+          showLabel: true,
+          requestInstall: () async {
+            requests++;
+            return 'installed';
+          },
+        ),
+        locale: const Locale('ar'),
+      );
+      expect(find.text('ثبت التطبيق'), findsOneWidget);
+      expect(find.byIcon(Icons.install_mobile), findsOneWidget);
+      await tester.tap(find.text('ثبت التطبيق'));
+      await tester.pumpAndSettle();
+      expect(requests, 1);
+      expect(find.text('ثبت التطبيق'), findsNothing);
+    },
+  );
+
+  testWidgets('labeled action is entirely hidden on native and standalone', (
+    tester,
+  ) async {
+    await mount(tester, const PwaInstallAction(showLabel: true));
+    expect(find.text('Install app'), findsNothing);
+    expect(find.byIcon(Icons.install_mobile), findsNothing);
+    await mount(
+      tester,
+      PwaInstallAction(
+        key: const ValueKey('installed-labeled'),
+        enabled: true,
+        showLabel: true,
+        isInstalled: () => true,
+      ),
+    );
+    expect(find.text('Install app'), findsNothing);
+    expect(find.byIcon(Icons.install_mobile), findsNothing);
   });
 
   testWidgets('native or already installed app hides the action', (
