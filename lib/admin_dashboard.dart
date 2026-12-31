@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_language.dart';
 import 'app_localizations.dart';
+import 'pwa_install.dart';
 import 'dashboard_common.dart';
 
 const _initialQueryTimeout = Duration(seconds: 20);
@@ -67,6 +68,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           onPressed: _refresh,
           icon: const Icon(Icons.refresh),
         ),
+        const PwaInstallAction(),
         const LanguageSwitcher(),
         ChangePasswordAction(client: widget.client),
         IconButton(
