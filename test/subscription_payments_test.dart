@@ -15,6 +15,8 @@ class SubscriptionFixture {
   Map<String,dynamic>? quote;
   bool configured=true, available=true;
   String? lastStatus;
+  String ownerStatus='trial';
+  String? paidUntil;
   int submits=0, reviews=0, configWrites=0;
   final calls=<Map<String,dynamic>>[];
   // Synthetic display values only. Never a real beneficiary or usable IBAN.
@@ -31,8 +33,8 @@ class SubscriptionFixture {
     Object? result;
     switch(name){
       case 'get_owner_subscription':
-        result={'config':configured?config:null,'quote':quote,'status':'trial','plan':'trial',
-          'trial_until':'2030-01-08T00:00:00Z','paid_until':null,'can_request':available,
+        result={'config':configured?config:null,'quote':quote,'status':ownerStatus,'plan':paidUntil==null?'trial':'monthly',
+          'trial_until':'2030-01-08T00:00:00Z','paid_until':paidUntil,'can_request':available,
           'last_status':lastStatus};
       case 'create_subscription_quote':
         expect(body.keys.toSet(),{'p_wash_id','p_plan'});
@@ -88,6 +90,33 @@ Future<void> mount(WidgetTester tester,SubscriptionFixture fixture,ui.Locale loc
 }
 
 void main(){
+  testWidgets('settings tile refreshes on navigation return and while still visible', (tester) async {
+    final f=SubscriptionFixture();
+    const locale=ui.Locale('en');
+    const l=AppLocalizations(locale);
+    await mount(tester,f,locale,(c)=>ui.Scaffold(body:ui.Builder(builder:(context) =>
+      SubscriptionStatusTile(client:c,washId:'fake-wash',onOpen:() async {
+        await ui.Navigator.of(context).push<void>(ui.MaterialPageRoute(builder:(_)=>
+          OwnerSubscriptionPage(client:c,washId:'fake-wash')));
+      }),
+    )));
+    expect(find.textContaining('2030'),findsOneWidget);
+    await tester.tap(find.text(l.text('sub_activate')));
+    await tester.pumpAndSettle();
+    expect(find.byType(OwnerSubscriptionPage),findsOneWidget);
+    f.ownerStatus='active';
+    f.paidUntil='2031-02-01T00:00:00Z';
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2031'),findsOneWidget);
+    f.paidUntil='2032-02-01T00:00:00Z';
+    await tester.pump(const Duration(minutes:1));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2032'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const ui.SizedBox.shrink());
+  });
+
   testWidgets('owner Arabic: two plans, immutable displayed quote, one transfer report and pending state', (tester) async{
     final f=SubscriptionFixture();
     const locale=ui.Locale('ar');
