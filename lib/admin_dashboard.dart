@@ -80,7 +80,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
   }
 
   Future<void> _refresh() async {
-    setState(() => _data = _loadData());
+    setState(() { _data = _loadData(); });
   }
 
   @override
