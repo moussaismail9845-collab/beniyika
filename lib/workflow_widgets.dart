@@ -1,0 +1,242 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'app_localizations.dart';
+import 'dashboard_common.dart';
+
+/// One controlled input, shared by walk-in registration and appointments.
+/// The catalog is offline; arbitrary vehicle names are accepted.
+class VehicleIdentityField extends StatefulWidget {
+  const VehicleIdentityField({
+    super.key,
+    required this.controller,
+    required this.onSelected,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onSelected;
+
+  @override
+  State<VehicleIdentityField> createState() => _VehicleIdentityFieldState();
+}
+
+class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => RawAutocomplete<String>(
+        textEditingController: widget.controller,
+        focusNode: _focus,
+        optionsBuilder: (value) => carBrandModelOptions(value.text),
+        onSelected: widget.onSelected,
+        fieldViewBuilder: (context, controller, focus, submit) => TextField(
+          controller: controller,
+          focusNode: focus,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.next,
+          onSubmitted: (_) => submit(),
+          decoration: InputDecoration(
+            labelText: context.l10n.text('car_brand_model'),
+            prefixIcon: const Icon(Icons.directions_car_outlined),
+          ),
+        ),
+        optionsViewBuilder: (context, select, options) {
+          final rows = options.toList();
+          return Align(
+            alignment: AlignmentDirectional.topStart,
+            child: Material(
+              elevation: 6,
+              borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: SizedBox(
+                width: constraints.maxWidth,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 210),
+                  child: ListView.builder(
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    itemCount: rows.length,
+                    itemBuilder: (context, index) => ListTile(
+                      dense: true,
+                      title: Text(rows[index]),
+                      onTap: () => select(rows[index]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Durations are based on actual recorded events, not the appointment date.
+/// Old records that do not contain a timestamp display an unknown duration.
+Map<String, Duration?> ticketStageDurations(
+  Map<String, dynamic> ticket, {
+  required DateTime now,
+}) {
+  final status = ticket['status']?.toString();
+  final arrival = dateTime(ticket['created_at']);
+  final started = dateTime(ticket['started_at']);
+  final ready = dateTime(ticket['ready_at']);
+  final completed = dateTime(ticket['completed_at']);
+  Duration? between(DateTime? from, DateTime? until) {
+    if (from == null || until == null || until.isBefore(from)) return null;
+    return until.difference(from);
+  }
+
+  if (!const ['waiting', 'washing', 'ready', 'delivered'].contains(status)) {
+    return const {};
+  }
+  return {
+    'waiting': between(arrival, started ?? (status == 'waiting' ? now : null)),
+    'washing': between(started, ready ?? (status == 'washing' ? now : null)),
+    'ready': between(ready, completed ?? (status == 'ready' ? now : null)),
+    'total_duration': between(
+      arrival,
+      status == 'delivered' ? completed : now,
+    ),
+  };
+}
+
+String stageDurationText(Duration? duration, String minuteUnit) =>
+    duration == null ? '—' : '${duration.inMinutes} $minuteUnit';
+
+/// Updates independently so opening a detail panel never freezes its timer.
+class TicketStageTimeline extends StatefulWidget {
+  const TicketStageTimeline({
+    super.key,
+    required this.ticket,
+    this.foreground = dashboardNavy,
+  });
+
+  final Map<String, dynamic> ticket;
+  final Color foreground;
+
+  @override
+  State<TicketStageTimeline> createState() => _TicketStageTimelineState();
+}
+
+class _TicketStageTimelineState extends State<TicketStageTimeline> {
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted && widget.ticket['status'] != 'delivered') setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final durations = ticketStageDurations(widget.ticket, now: DateTime.now());
+    if (durations.isEmpty) return const SizedBox.shrink();
+    final unit = context.l10n.text('minutes_short');
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        color: widget.foreground.withValues(alpha: 0.08),
+      ),
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        children: [
+          for (final entry in durations.entries)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      context.l10n.text(entry.key == 'ready'
+                          ? 'awaiting_delivery'
+                          : entry.key),
+                      style: TextStyle(color: widget.foreground, fontSize: 13),
+                    ),
+                  ),
+                  Text(
+                    stageDurationText(entry.value, unit),
+                    style: TextStyle(
+                      color: widget.foreground,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The local guard is set synchronously, before the first await. The server
+/// still enforces its own unique request key and payment/status constraints.
+class WorkflowActionButton extends StatefulWidget {
+  const WorkflowActionButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.action,
+    this.outlined = false,
+  });
+
+  final String label;
+  final IconData icon;
+  final Future<void> Function()? action;
+  final bool outlined;
+
+  @override
+  State<WorkflowActionButton> createState() => _WorkflowActionButtonState();
+}
+
+class _WorkflowActionButtonState extends State<WorkflowActionButton> {
+  bool _busy = false;
+
+  Future<void> _run() async {
+    if (_busy || widget.action == null) return;
+    setState(() => _busy = true);
+    unawaited(HapticFeedback.selectionClick());
+    try {
+      await widget.action!();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = _busy
+        ? const SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Icon(widget.icon);
+    final action = _busy || widget.action == null ? null : _run;
+    final label = Text(widget.label);
+    return widget.outlined
+        ? OutlinedButton.icon(onPressed: action, icon: icon, label: label)
+        : FilledButton.icon(onPressed: action, icon: icon, label: label);
+  }
+}

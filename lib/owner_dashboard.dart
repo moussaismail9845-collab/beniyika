@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_localizations.dart';
 import 'app_language.dart';
 import 'dashboard_common.dart';
+import 'workflow_widgets.dart';
 
 const _initialRequestTimeout = Duration(seconds: 20);
 const _locationRequestTimeout = Duration(seconds: 15);
@@ -72,6 +73,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   int _tab = 0;
   List<Map<String, dynamic>>? _previousTickets;
   bool _hasPendingBookingAlert = false;
+  final Set<String> _transitioning = {};
+  bool _openingAdd = false;
   String? _ticketsStreamWashId;
   Stream<List<Map<String, dynamic>>>? _ticketsStream;
 
@@ -455,6 +458,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     String nextStatus, {
     String? paymentMethod,
   }) async {
+    final id = ticket['id'].toString();
+    if (!_transitioning.add(id)) return false;
     try {
       if (const ['picking_up', 'at_wash', 'returning'].contains(nextStatus)) {
         await widget.client
@@ -475,11 +480,22 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           },
         );
       }
-      if (mounted) Navigator.of(context).maybePop();
+      if (mounted) {
+        // Dismiss a detail sheet, never navigate away from the dashboard itself.
+        if (_tab == 0) await Navigator.of(context).maybePop();
+        if (mounted) {
+          unawaited(HapticFeedback.lightImpact());
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.l10n.text('saved_successfully'))),
+          );
+        }
+      }
       return true;
     } catch (error) {
       if (mounted) _showError(error);
       return false;
+    } finally {
+      _transitioning.remove(id);
     }
   }
 
@@ -504,16 +520,24 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   Future<void> _addTicket(Map<String, dynamic> wash) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (context) => AddVehicleSheet(
-        client: widget.client,
-        wash: wash,
-        onCreated: () => setState(() {}),
-      ),
-    );
+    if (_openingAdd) return;
+    _openingAdd = true;
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (context) => AddVehicleSheet(
+            client: widget.client,
+            wash: wash,
+            onCreated: () {
+              if (mounted) setState(() {});
+            },
+          ),
+        ),
+      );
+    } finally {
+      _openingAdd = false;
+    }
   }
 
   Future<void> _showNotifications(
@@ -873,7 +897,7 @@ String? _required(BuildContext context, String? value) =>
     ? context.l10n.text('required')
     : null;
 
-class _ActiveBoard extends StatelessWidget {
+class _ActiveBoard extends StatefulWidget {
   const _ActiveBoard({
     required this.wash,
     required this.tickets,
@@ -894,46 +918,107 @@ class _ActiveBoard extends StatelessWidget {
   onChangeStatus;
 
   @override
+  State<_ActiveBoard> createState() => _ActiveBoardState();
+}
+
+class _ActiveBoardState extends State<_ActiveBoard> {
+  String _query = '';
+  String _stage = 'waiting';
+
+  Map<String, dynamic> get wash => widget.wash;
+  SupabaseClient get client => widget.client;
+  Future<bool> Function(Map<String, dynamic>, String, {String? paymentMethod})
+      get onChangeStatus => widget.onChangeStatus;
+
+  @override
   Widget build(BuildContext context) {
-    final active = tickets
-        .where(
-          (ticket) =>
-              const ['waiting', 'washing', 'ready'].contains(ticket['status']),
-        )
-        .toList();
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth / 3;
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _stageColumn(
-              context,
-              title: context.l10n.text('waiting'),
-              status: 'waiting',
-              color: dashboardWaitingBlue,
-              width: width,
-              rows: active.where((row) => row['status'] == 'waiting').toList(),
+    final active = widget.tickets.where((ticket) =>
+        const ['waiting', 'washing', 'ready'].contains(ticket['status']) &&
+        matchesVehicleSearch(ticket, _query)).toList();
+    const stages = ['waiting', 'washing', 'ready'];
+    List<Map<String, dynamic>> rowsFor(String status) =>
+        active.where((ticket) => ticket['status'] == status).toList();
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: TextField(
+            onChanged: (value) => setState(() => _query = value),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: context.l10n.text('search_vehicles'),
             ),
-            _stageColumn(
-              context,
-              title: context.l10n.text('washing'),
-              status: 'washing',
-              color: dashboardWashingPurple,
-              width: width,
-              rows: active.where((row) => row['status'] == 'washing').toList(),
-            ),
-            _stageColumn(
-              context,
-              title: context.l10n.text('ready'),
-              status: 'ready',
-              color: dashboardReadyGreen,
-              width: width,
-              rows: active.where((row) => row['status'] == 'ready').toList(),
-            ),
-          ],
-        );
-      },
+          ),
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= 720) {
+                final width = constraints.maxWidth / 3;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final status in stages)
+                      _stageColumn(
+                        context,
+                        title: context.l10n.text(status),
+                        status: status,
+                        color: ticketStatusColor(status),
+                        width: width,
+                        rows: rowsFor(status),
+                      ),
+                  ],
+                );
+              }
+              return Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    child: Row(
+                      children: [
+                        for (final status in stages)
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 3),
+                              child: ChoiceChip(
+                                label: SizedBox(
+                                  width: double.infinity,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text('${rowsFor(status).length}',
+                                        style: TextStyle(fontWeight: FontWeight.w800,
+                                          color: ticketStatusColor(status))),
+                                      Text(context.l10n.text(status),
+                                        textAlign: TextAlign.center,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 12)),
+                                    ],
+                                  ),
+                                ),
+                                showCheckmark: false,
+                                selected: _stage == status,
+                                onSelected: (_) => setState(() => _stage = status),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: _stageColumn(
+                      context, title: context.l10n.text(_stage), status: _stage,
+                      color: ticketStatusColor(_stage), width: constraints.maxWidth,
+                      rows: rowsFor(_stage),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -973,8 +1058,11 @@ class _ActiveBoard extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
+            child: rows.isEmpty
+                ? Center(child: Text(context.l10n.text('no_matching_vehicles'),
+                    textAlign: TextAlign.center))
+                : ListView.builder(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 88),
               itemCount: rows.length,
               itemBuilder: (context, index) {
                 final ticket = rows[index];
@@ -1054,13 +1142,7 @@ class _ActiveBoard extends StatelessWidget {
                 ),
               _detail(context.l10n.text('notes'), ticket['notes']),
               _detail(context.l10n.text('inquiry'), ticket['customer_inquiry']),
-              _detail(
-                context.l10n.text('stage_time'),
-                elapsedLabel(
-                  _stageStartedAt(ticket),
-                  minuteUnit: context.l10n.text('minutes_short'),
-                ),
-              ),
+              TicketStageTimeline(ticket: ticket),
               if (vehicle != null)
                 _detail(
                   context.l10n.text('loyalty_debt'),
@@ -1069,39 +1151,40 @@ class _ActiveBoard extends StatelessWidget {
                 ),
               const SizedBox(height: 18),
               if (status == 'waiting')
-                FilledButton.icon(
-                  onPressed: () => onChangeStatus(ticket, 'washing'),
-                  icon: const Icon(Icons.play_arrow),
-                  label: Text(sheetContext.l10n.text('start_wash')),
+                WorkflowActionButton(
+                  action: () async { await onChangeStatus(ticket, 'washing'); },
+                  icon: Icons.play_arrow,
+                  label: sheetContext.l10n.text('start_wash'),
                 ),
               if (status == 'washing') ...[
-                FilledButton.icon(
-                  onPressed: () => onChangeStatus(ticket, 'ready'),
-                  icon: const Icon(Icons.check),
-                  label: Text(sheetContext.l10n.text('ready')),
+                WorkflowActionButton(
+                  action: () async { await onChangeStatus(ticket, 'ready'); },
+                  icon: Icons.check,
+                  label: sheetContext.l10n.text('ready'),
                 ),
                 const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: () async {
+                WorkflowActionButton(
+                  outlined: true,
+                  action: () async {
                     final updated = await onChangeStatus(ticket, 'ready');
                     if (updated && context.mounted) {
                       await _sendReadyMessage(context, ticket);
                     }
                   },
-                  icon: const Icon(Icons.chat),
-                  label: Text(sheetContext.l10n.text('ready_whatsapp')),
+                  icon: Icons.chat,
+                  label: sheetContext.l10n.text('ready_whatsapp'),
                 ),
               ],
               if (status == 'ready')
-                FilledButton.icon(
-                  onPressed: () => _deliver(
+                WorkflowActionButton(
+                  action: () => _deliver(
                     sheetContext,
                     context,
                     ticket,
                     points >= target && target > 0,
                   ),
-                  icon: const Icon(Icons.car_rental),
-                  label: Text(sheetContext.l10n.text('deliver_car')),
+                  icon: Icons.car_rental,
+                  label: sheetContext.l10n.text('deliver_car'),
                 ),
             ],
           ),
@@ -1179,13 +1262,7 @@ class _ActiveBoard extends StatelessWidget {
     await launchWhatsApp(context, phone, message);
   }
 
-  Object? _stageStartedAt(Map<String, dynamic> ticket) {
-    return switch (ticket['status']) {
-      'washing' => ticket['started_at'] ?? ticket['created_at'],
-      'ready' => ticket['ready_at'] ?? ticket['created_at'],
-      _ => ticket['created_at'],
-    };
-  }
+
 }
 
 Widget _detail(String label, Object? value) => Padding(
@@ -1256,7 +1333,10 @@ class _TicketCard extends StatelessWidget {
             ),
             Row(
               children: [
-                if (status == 'waiting') const BouncingClockWidget(),
+                if (status == 'waiting')
+                  MediaQuery.of(context).disableAnimations
+                      ? const Icon(Icons.access_time, size: 16, color: Colors.white)
+                      : const BouncingClockWidget(),
                 if (status == 'washing')
                   const Icon(Icons.water_drop, size: 16, color: Colors.white),
                 if (status == 'ready')
@@ -1291,7 +1371,9 @@ class _TicketCard extends StatelessWidget {
         ),
       ),
     );
-    if (status == 'washing') content = SoapBubblesOverlay(child: content);
+    if (status == 'washing' && !MediaQuery.of(context).disableAnimations) {
+      content = SoapBubblesOverlay(child: content);
+    }
     return content;
   }
 }
@@ -1587,6 +1669,11 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
   final _customerPhone = TextEditingController();
   final _notes = TextEditingController();
   final _plateFocus = FocusNode();
+  Timer? _lookupDebounce;
+  int _lookupGeneration = 0;
+  final _requestId = newClientRequestId();
+  final Map<TextEditingController, String> _autoValues = {};
+  bool _suggestedSize = false;
   List<Map<String, dynamic>> _services = [];
   String? _carSize;
   bool _loading = true;
@@ -1609,6 +1696,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
     _customerName.dispose();
     _customerPhone.dispose();
     _notes.dispose();
+    _lookupDebounce?.cancel();
     _plateFocus.dispose();
     super.dispose();
   }
@@ -1634,42 +1722,87 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
     }
   }
 
+  void _plateChanged(String value) {
+    final upper = value.toUpperCase();
+    if (upper != value) {
+      _plate.value = _plate.value.copyWith(
+        text: upper, selection: TextSelection.collapsed(offset: upper.length),
+      );
+    }
+    _lookupGeneration++;
+    _lookupDebounce?.cancel();
+    setState(() {
+      _duplicate = false;
+      _returningVehicle = null;
+      for (final entry in _autoValues.entries) {
+        if (entry.key.text == entry.value) entry.key.clear();
+      }
+      _autoValues.clear();
+      if (_suggestedSize) {
+        _carSize = null;
+        _suggestedSize = false;
+      }
+    });
+    if (upper.trim().length >= 4) {
+      _lookupDebounce = Timer(const Duration(milliseconds: 650),
+          () => _lookupPlate(upper));
+    }
+  }
+
+  void _suggestSize(String value) {
+    final guess = suggestedCarSize(value);
+    if (guess != null && (_carSize == null || _suggestedSize)) {
+      setState(() {
+        _carSize = guess;
+        _suggestedSize = true;
+      });
+      _selectService(_serviceName.text.isEmpty ? null : _serviceName.text);
+    }
+  }
+
   Future<void> _lookupPlate(String value) async {
+    _lookupDebounce?.cancel();
     final plate = value.trim().toUpperCase();
-    if (plate.isEmpty) return;
-    _plate.value = _plate.value.copyWith(
-      text: plate,
-      selection: TextSelection.collapsed(offset: plate.length),
-    );
+    if (plate.isEmpty || _saving) return;
+    final request = ++_lookupGeneration;
+    final before = {
+      _brandModel: _brandModel.text,
+      _customerName: _customerName.text,
+      _customerPhone: _customerPhone.text,
+    };
     try {
-      final active = await widget.client
-          .from('wash_tickets')
-          .select('id')
-          .eq('wash_id', widget.wash['id'])
-          .eq('plate_number', plate)
-          .inFilter('status', ['waiting', 'washing', 'ready'])
-          .limit(1);
-      final vehicle = await widget.client
-          .from('vehicles')
-          .select()
-          .eq('wash_id', widget.wash['id'])
-          .eq('plate_number', plate)
-          .maybeSingle();
-      if (!mounted) return;
+      final active = await widget.client.from('wash_tickets').select('id')
+          .eq('wash_id', widget.wash['id']).eq('plate_number', plate)
+          .inFilter('status', ['waiting', 'washing', 'ready']).limit(1);
+      final vehicle = await widget.client.from('vehicles')
+          .select('car_brand,car_model,customer_name,customer_phone,loyalty_points,total_debt')
+          .eq('wash_id', widget.wash['id']).eq('plate_number', plate).maybeSingle();
+      if (!mounted || request != _lookupGeneration || _saving ||
+          _plate.text.trim().toUpperCase() != plate) return;
       setState(() {
         _duplicate = active.isNotEmpty;
         _returningVehicle = vehicle;
         if (vehicle != null) {
-          _brandModel.text = vehicle['car_brand']?.toString() ?? '';
-          _customerName.text = vehicle['customer_name']?.toString() ?? '';
-          _customerPhone.text = vehicle['customer_phone']?.toString() ?? '';
+          final brand = vehicle['car_brand']?.toString().trim() ?? '';
+          final model = vehicle['car_model']?.toString().trim() ?? '';
+          final info = model.isEmpty || brand.endsWith(model) ? brand : '$brand $model'.trim();
+          final values = {
+            _brandModel: info,
+            _customerName: vehicle['customer_name']?.toString() ?? '',
+            _customerPhone: vehicle['customer_phone']?.toString() ?? '',
+          };
+          for (final entry in values.entries) {
+            if (entry.key.text == before[entry.key] &&
+                (entry.key.text.isEmpty || _autoValues[entry.key] == entry.key.text)) {
+              entry.key.text = entry.value;
+              _autoValues[entry.key] = entry.value;
+            }
+          }
         }
       });
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
-      }
+      _suggestSize(_brandModel.text);
+    } catch (_) {
+      // A lookup failure should not prevent manual registration; save rechecks duplicates.
     }
   }
 
@@ -1692,7 +1825,8 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate() || _duplicate) return;
+    if (_saving || !_formKey.currentState!.validate() || _duplicate) return;
+    _lookupDebounce?.cancel();
     final l10n = context.l10n;
     setState(() => _saving = true);
     try {
@@ -1703,12 +1837,14 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
           .eq('wash_id', widget.wash['id'])
           .eq('plate_number', plate)
           .inFilter('status', ['waiting', 'washing', 'ready'])
-          .limit(1);
+          .limit(1).timeout(_initialRequestTimeout);
+      if (!mounted) return;
       if (exists.isNotEmpty) {
         setState(() => _duplicate = true);
         throw StateError(l10n.text('plate_already_active'));
       }
       await widget.client.from('wash_tickets').insert({
+        'client_request_id': _requestId,
         'wash_id': widget.wash['id'],
         'customer_id': null,
         'customer_name': _customerName.text.trim().isEmpty
@@ -1729,11 +1865,25 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
         'notes': _notes.text.trim().isEmpty ? null : _notes.text.trim(),
         'status': 'waiting',
         'is_appointment': false,
-      });
+      }).timeout(_initialRequestTimeout);
       if (!mounted) return;
       widget.onCreated();
+      unawaited(HapticFeedback.lightImpact());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.text('saved_successfully'))),
+      );
       Navigator.pop(context);
     } catch (error) {
+      try {
+        final saved = await widget.client.from('wash_tickets').select('id')
+            .eq('wash_id', widget.wash['id'])
+            .eq('client_request_id', _requestId).maybeSingle().timeout(_initialRequestTimeout);
+        if (mounted && saved != null) {
+          widget.onCreated();
+          Navigator.pop(context);
+          return;
+        }
+      } catch (_) {}
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error.toString())));
@@ -1745,26 +1895,23 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 18, 20, 20 + bottom),
-      child: _loading
-          ? const SizedBox(
-              height: 250,
-              child: Center(child: CircularProgressIndicator()),
-            )
-          : SingleChildScrollView(
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      context.l10n.text('add_vehicle'),
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 14),
+    return Scaffold(
+      appBar: AppBar(automaticallyImplyLeading: !_saving, title: Text(context.l10n.text('add_vehicle'))),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : SafeArea(
+              child: Column(
+                children: [
+                  Expanded(
+                    child: IgnorePointer(
+                      ignoring: _saving,
+                      child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                     TextFormField(
                       controller: _plate,
                       focusNode: _plateFocus,
@@ -1775,20 +1922,9 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                             ? context.l10n.text('plate_already_active')
                             : null,
                       ),
-                      onChanged: (value) {
-                        final upper = value.toUpperCase();
-                        if (upper != value) {
-                          _plate.value = _plate.value.copyWith(
-                            text: upper,
-                            selection: TextSelection.collapsed(
-                              offset: upper.length,
-                            ),
-                          );
-                        }
-                        setState(() => _duplicate = false);
-                      },
-                      onEditingComplete: () => _lookupPlate(_plate.text),
+                      onChanged: _plateChanged,
                       onFieldSubmitted: _lookupPlate,
+                      textInputAction: TextInputAction.next,
                       validator: (value) => _required(context, value),
                     ),
                     if (_returningVehicle != null)
@@ -1809,28 +1945,14 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                         ),
                       ),
                     const SizedBox(height: 12),
-                    Autocomplete<String>(
-                      optionsViewOpenDirection: OptionsViewOpenDirection.up,
-                      optionsBuilder: (value) => carBrandOptions(value.text),
-                      onSelected: (value) => _brandModel.text = value,
-                      fieldViewBuilder:
-                          (context, controller, focusNode, onSubmitted) =>
-                              TextFormField(
-                                controller: controller,
-                                focusNode: focusNode,
-                                decoration: InputDecoration(
-                                  labelText: context.l10n.text(
-                                    'car_brand_model',
-                                  ),
-                                ),
-                                onChanged: (value) => _brandModel.text = value,
-                              ),
-                    ),
+                    VehicleIdentityField(controller: _brandModel, onSelected: _suggestSize),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
+                      key: ValueKey(_carSize),
                       initialValue: _carSize,
                       decoration: InputDecoration(
                         labelText: '${context.l10n.text('car_size')} *',
+                        helperText: _suggestedSize ? context.l10n.text('size_suggested') : null,
                       ),
                       items: [
                         DropdownMenuItem(
@@ -1847,7 +1969,10 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                         ),
                       ],
                       onChanged: (value) {
-                        setState(() => _carSize = value);
+                        setState(() {
+                          _carSize = value;
+                          _suggestedSize = false;
+                        });
                         _selectService(
                           _serviceName.text.isEmpty ? null : _serviceName.text,
                         );
@@ -1900,6 +2025,12 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
+                    ExpansionTile(
+                      initiallyExpanded: false,
+                      title: Text(context.l10n.text('additional_details')),
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: const EdgeInsets.only(bottom: 12),
+                      children: [
                     TextFormField(
                       controller: _customerName,
                       decoration: InputDecoration(
@@ -1923,20 +2054,34 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                         labelText: context.l10n.text('notes_optional'),
                       ),
                     ),
-                    const SizedBox(height: 18),
-                    FilledButton(
-                      onPressed: _saving || _duplicate ? null : _save,
-                      child: _saving
-                          ? const CircularProgressIndicator()
-                          : Text(context.l10n.text('add_to_waiting')),
+                      ],
                     ),
-                  ],
-                ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: _saving || _duplicate ? null : _save,
+                        icon: _saving
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.check_circle_outline),
+                        label: Text(context.l10n.text('add_to_waiting')),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
     );
   }
 }
+
 
 class WashSettingsSheet extends StatefulWidget {
   const WashSettingsSheet({

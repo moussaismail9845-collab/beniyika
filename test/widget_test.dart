@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:ui' show Size;
 
 import 'package:beniyika/app_language.dart';
 import 'package:beniyika/app_localizations.dart';
 import 'package:beniyika/dashboard_common.dart';
 import 'package:beniyika/main.dart';
+import 'package:beniyika/workflow_widgets.dart';
+import 'package:flutter/material.dart' as flutter;
 import 'package:beniyika/owner_dashboard.dart'
     show CashReportSummary, WashNameBanner;
 import 'package:material_ui/material_ui.dart'
@@ -119,6 +122,86 @@ void main() {
     expect(carBrandOptions('BMW'), ['BMW']);
     expect(carBrandOptions('yo'), isEmpty);
     expect(carBrandOptions('unknown custom brand'), isEmpty);
+  });
+
+  test('vehicle suggestions support first letters, models and multiword brands', () {
+    expect(carBrandModelOptions('to'), contains('Toyota'));
+    expect(carBrandModelOptions('Toyota'), contains('Toyota Corolla'));
+    expect(carBrandModelOptions('Toyota co'), contains('Toyota Corolla'));
+    expect(carBrandModelOptions('Land R'), contains('Land Rover'));
+    expect(carBrandModelOptions('Land Rover D'), contains('Land Rover Defender'));
+    expect(carBrandModelOptions('skoda oct'), contains('Škoda Octavia'));
+    expect(carBrandModelOptions('invented model'), isEmpty);
+    expect(suggestedCarSize('Toyota Corolla'), 'sedan');
+    expect(suggestedCarSize('Toyota Hilux'), 'pickup');
+    expect(suggestedCarSize('Toyota RAV4'), 'suv');
+    expect(suggestedCarSize('Custom vehicle'), isNull);
+    expect(matchesVehicleSearch({'plate_number':'27 AB 123'}, '27ab123'), isTrue);
+  });
+
+  test('elapsed stages stop at each recorded transition and at delivery', () {
+    final start = DateTime.utc(2026, 12, 31, 10);
+    final ticket = <String, dynamic>{
+      'status':'delivered',
+      'created_at':start.toIso8601String(),
+      'started_at':start.add(const Duration(minutes:12)).toIso8601String(),
+      'ready_at':start.add(const Duration(minutes:37)).toIso8601String(),
+      'completed_at':start.add(const Duration(minutes:45)).toIso8601String(),
+    };
+    final times = ticketStageDurations(ticket, now:start.add(const Duration(days:1)));
+    expect(times['waiting']?.inMinutes, 12);
+    expect(times['washing']?.inMinutes, 25);
+    expect(times['ready']?.inMinutes, 8);
+    expect(times['total_duration']?.inMinutes, 45);
+    expect(ticketStageDurations({'status':'booked','created_at':start}, now:start), isEmpty);
+    expect(ticketStageDurations({'status':'delivered','created_at':start}, now:start)['total_duration'], isNull);
+    final washing = ticketStageDurations({
+      'status':'washing','created_at':start,'started_at':start.add(const Duration(minutes:10)),
+    }, now:start.add(const Duration(minutes:20)));
+    expect(washing['waiting']?.inMinutes, 10);
+    expect(washing['washing']?.inMinutes, 10);
+    expect(washing['ready'], isNull);
+  });
+
+  test('request keys are valid random version four UUIDs', () {
+    final ids = List.generate(100, (_) => newClientRequestId());
+    expect(ids.toSet(), hasLength(100));
+    expect(ids.every((id) => RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$').hasMatch(id)), isTrue);
+  });
+
+  testWidgets('vehicle autocomplete updates the actual shared controller', (tester) async {
+    final controller = flutter.TextEditingController();
+    String? chosen;
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('en'),
+      localizationsDelegates: const [AppLocalizations.delegate],
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(body: VehicleIdentityField(controller:controller, onSelected:(v) => chosen=v)),
+    ));
+    await tester.enterText(find.byType(flutter.TextField), 'Toyota co');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Toyota Corolla').last);
+    await tester.pumpAndSettle();
+    expect(chosen, 'Toyota Corolla');
+    expect(controller.text, 'Toyota Corolla');
+    await tester.pumpWidget(const flutter.SizedBox());
+    controller.dispose();
+  });
+
+  testWidgets('action button ignores a second tap while the first is running', (tester) async {
+    final completion = Completer<void>();
+    var calls=0;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:WorkflowActionButton(
+      label:'Save', icon:flutter.Icons.check, action:() async { calls++; await completion.future; },
+    ))));
+    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    expect(calls, 1);
+    expect(find.byType(flutter.CircularProgressIndicator), findsOneWidget);
+    completion.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(flutter.CircularProgressIndicator), findsNothing);
   });
 
   test(
@@ -376,6 +459,7 @@ void main() {
   test('status and action colors meet WCAG AA contrast', () {
     final statusColors = [
       dashboardWaitingBlue,
+      dashboardWaitingAmber,
       dashboardWashingPurple,
       dashboardReadyGreen,
       dashboardDebtRed,

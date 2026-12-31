@@ -106,7 +106,7 @@ class MyApp extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                   ),
                   titleLarge: const TextStyle(
-                    fontSize: 23,
+                    fontSize: 20,
                     fontWeight: FontWeight.w800,
                   ),
                   titleMedium: const TextStyle(
@@ -118,7 +118,7 @@ class MyApp extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   ),
                   bodyLarge: const TextStyle(
-                    fontSize: 18,
+                    fontSize: 16,
                     fontWeight: FontWeight.w500,
                   ),
                   bodyMedium: const TextStyle(
@@ -170,7 +170,7 @@ class MyApp extends StatelessWidget {
               fillColor: Colors.white,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 16,
-                vertical: 18,
+                vertical: 12,
               ),
               labelStyle: const TextStyle(
                 color: dashboardNavy,
@@ -253,12 +253,12 @@ class MyApp extends StatelessWidget {
               ),
             ),
             floatingActionButtonTheme: const FloatingActionButtonThemeData(
-              backgroundColor: dashboardGreen,
-              foregroundColor: Colors.white,
+              backgroundColor: dashboardGold,
+              foregroundColor: dashboardNavy,
             ),
             navigationBarTheme: NavigationBarThemeData(
               backgroundColor: dashboardNavy,
-              indicatorColor: const Color(0xFF176534),
+              indicatorColor: dashboardGold,
               labelTextStyle: WidgetStatePropertyAll(
                 TextStyle(
                   fontFamily: fontFamily,
@@ -270,7 +270,7 @@ class MyApp extends StatelessWidget {
               iconTheme: WidgetStateProperty.resolveWith(
                 (states) => IconThemeData(
                   color: states.contains(WidgetState.selected)
-                      ? dashboardGreen
+                      ? dashboardNavy
                       : Colors.white,
                   size: 24,
                 ),
