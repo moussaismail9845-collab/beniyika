@@ -188,7 +188,6 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> {
     final config=_object(state['config']);
     final pending=quote['status']=='pending';
     final id=quote['id']?.toString()??'';
-    final source=quote.isNotEmpty?quote:config;
     return ListView(padding:const EdgeInsets.all(16),children:[
       Text(_statusLabel(context,state),style:Theme.of(context).textTheme.titleMedium),
       const SizedBox(height:8),
@@ -257,7 +256,7 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> {
         ],
       ],
       const SizedBox(height:12),
-      _support(source),
+      _support(config),
     ]);
   }
 }
