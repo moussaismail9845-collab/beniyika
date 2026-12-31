@@ -49,11 +49,13 @@ void main() {
     // confirmation dialog is dismissed, so do not wait for all animations.
     for (var frame = 0; frame < 30; frame++) {
       await tester.pump(const Duration(milliseconds: 100));
-      if (find.text(l10n.text('daily_closing')).evaluate().isNotEmpty) break;
+      if (find.byType(ui.AlertDialog).evaluate().isNotEmpty) break;
     }
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text(l10n.text('daily_closing')), findsOneWidget);
-    await tester.tap(find.text(l10n.text('cancel')));
+    final dialog = find.byType(ui.AlertDialog);
+    expect(dialog, findsOneWidget);
+    expect((tester.widget<ui.AlertDialog>(dialog).title as ui.Text).data, l10n.text('daily_closing'));
+    await tester.tap(find.descendant(of: dialog, matching: find.text(l10n.text('cancel'))));
     await tester.pumpAndSettle();
     expect(writes, 0);
     await tester.pumpWidget(app(false));
