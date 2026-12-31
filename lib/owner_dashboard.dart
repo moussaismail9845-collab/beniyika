@@ -2983,6 +2983,103 @@ double? parseServiceAmount(String? raw) {
   return value != null && value.isFinite && value >= 0 ? value : null;
 }
 
+class _ServicePricingDialog extends StatefulWidget {
+  const _ServicePricingDialog({required this.washId, required this.service});
+
+  final Object washId;
+  final Map<String, dynamic>? service;
+
+  @override
+  State<_ServicePricingDialog> createState() => _ServicePricingDialogState();
+}
+
+class _ServicePricingDialogState extends State<_ServicePricingDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final _name = TextEditingController(text: widget.service?['name']?.toString());
+  late final _sedan = TextEditingController(text: (widget.service?['price_sedan'] ?? widget.service?['price'])?.toString());
+  late final _suv = TextEditingController(text: (widget.service?['price_suv'] ?? widget.service?['price'])?.toString());
+  late final _pickup = TextEditingController(text: (widget.service?['price_pickup'] ?? widget.service?['price'])?.toString());
+  late final _fee = TextEditingController(text: widget.service?['pickup_delivery_fee']?.toString() ?? '0');
+  late final _discount = TextEditingController(text: widget.service?['discount_percent']?.toString() ?? '0');
+
+  @override
+  void dispose() {
+    for (final controller in [_name, _sedan, _suv, _pickup, _fee, _discount]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!_formKey.currentState!.validate()) return;
+    final sedanPrice = parseServiceAmount(_sedan.text)!;
+    final discountPercent = parseServiceAmount(_discount.text)!;
+    final service = widget.service;
+    Navigator.pop(context, <String, dynamic>{
+      'wash_id': widget.washId,
+      'name': _name.text.trim(),
+      'price': sedanPrice,
+      'price_sedan': sedanPrice,
+      'price_suv': parseServiceAmount(_suv.text)!,
+      'price_pickup': parseServiceAmount(_pickup.text)!,
+      'pickup_delivery_fee': parseServiceAmount(_fee.text)!,
+      if (service == null || service.containsKey('discount_percent') || discountPercent > 0)
+        'discount_percent': discountPercent,
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(context.l10n.text(widget.service == null ? 'add_wash_service' : 'edit_wash_service')),
+    content: SingleChildScrollView(
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _name,
+              decoration: InputDecoration(labelText: context.l10n.text('service_name')),
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? context.l10n.text('service_name_required') : null,
+            ),
+            for (final entry in [
+              (context.l10n.text('sedan'), _sedan),
+              (context.l10n.text('suv'), _suv),
+              (context.l10n.text('pickup'), _pickup),
+              (context.l10n.text('pickup_delivery_fee'), _fee),
+            ])
+              TextFormField(
+                controller: entry.$2,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: entry.$1),
+                validator: (value) => parseServiceAmount(value) == null
+                    ? context.l10n.text('service_price_invalid') : null,
+              ),
+            TextFormField(
+              controller: _discount,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(labelText: context.l10n.text('discount_percentage')),
+              validator: (value) {
+                final percent = parseServiceAmount(value);
+                if (percent == null || percent > 100 ||
+                    (percent * 100 - (percent * 100).roundToDouble()).abs() > 1e-8) {
+                  return context.l10n.text('discount_percentage_invalid');
+                }
+                return null;
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(context.l10n.text('cancel'))),
+      FilledButton(onPressed: _submit, child: Text(context.l10n.text('save'))),
+    ],
+  );
+}
+
 class ServicePackageEditor extends StatefulWidget {
   const ServicePackageEditor({
     super.key,
@@ -3010,92 +3107,20 @@ class _ServicePackageEditorState extends State<ServicePackageEditor> {
   }
 
   Future<void> _edit([Map<String, dynamic>? service]) async {
-    final formKey = GlobalKey<FormState>();
-    final name = TextEditingController(text: service?['name']?.toString());
-    final sedan = TextEditingController(text: (service?['price_sedan'] ?? service?['price'])?.toString());
-    final suv = TextEditingController(text: (service?['price_suv'] ?? service?['price'])?.toString());
-    final pickup = TextEditingController(text: (service?['price_pickup'] ?? service?['price'])?.toString());
-    final fee = TextEditingController(text: service?['pickup_delivery_fee']?.toString() ?? '0');
-    final discount = TextEditingController(text: service?['discount_percent']?.toString() ?? '0');
-    final save = await showDialog<bool>(
+    final data = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(dialogContext.l10n.text(service == null ? 'add_wash_service' : 'edit_wash_service')),
-        content: SingleChildScrollView(
-          child: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(controller: name, decoration: InputDecoration(labelText: dialogContext.l10n.text('service_name'))),
-                for (final entry in [
-                  (dialogContext.l10n.text('sedan'), sedan),
-                  (dialogContext.l10n.text('suv'), suv),
-                  (dialogContext.l10n.text('pickup'), pickup),
-                  (dialogContext.l10n.text('pickup_delivery_fee'), fee),
-                ])
-                  TextFormField(
-                    controller: entry.$2,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: entry.$1),
-                    validator: (value) => parseServiceAmount(value) == null
-                        ? dialogContext.l10n.text('service_price_invalid') : null,
-                  ),
-                TextFormField(
-                  controller: discount,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(labelText: dialogContext.l10n.text('discount_percentage')),
-                  validator: (value) {
-                    final percent = parseServiceAmount(value);
-                    if (percent == null || percent > 100 ||
-                        (percent * 100 - (percent * 100).roundToDouble()).abs() > 1e-8) {
-                      return dialogContext.l10n.text('discount_percentage_invalid');
-                    }
-                    return null;
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(dialogContext.l10n.text('cancel'))),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) Navigator.pop(dialogContext, true);
-            },
-            child: Text(dialogContext.l10n.text('save')),
-          ),
-        ],
-      ),
+      builder: (_) => _ServicePricingDialog(washId: widget.washId, service: service),
     );
-    if (save == true && name.text.trim().isNotEmpty) {
-      try {
-        final sedanPrice = parseServiceAmount(sedan.text)!;
-        final discountPercent = parseServiceAmount(discount.text)!;
-        final data = {
-          'wash_id': widget.washId,
-          'name': name.text.trim(),
-          'price': sedanPrice,
-          'price_sedan': sedanPrice,
-          'price_suv': parseServiceAmount(suv.text)!,
-          'price_pickup': parseServiceAmount(pickup.text)!,
-          'pickup_delivery_fee': parseServiceAmount(fee.text)!,
-          if (service == null || service.containsKey('discount_percent') || discountPercent > 0)
-            'discount_percent': discountPercent,
-        };
-        if (service == null) {
-          await widget.client.from('wash_services').insert(data);
-        } else {
-          await widget.client.from('wash_services').update(data).eq('id', service['id']);
-        }
-        if (mounted) setState(() => _services = _load());
-      } catch (error) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    if (!mounted || data == null) return;
+    try {
+      if (service == null) {
+        await widget.client.from('wash_services').insert(data);
+      } else {
+        await widget.client.from('wash_services').update(data).eq('id', service['id']);
       }
-    }
-    for (final controller in [name, sedan, suv, pickup, fee, discount]) {
-      controller.dispose();
+      if (mounted) setState(() => _services = _load());
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
     }
   }
 
