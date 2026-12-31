@@ -710,6 +710,8 @@ class AppLocalizations {
 
   static const _dashboardStrings = <String, Map<String, String>>{
     'en': {
+      'location_update_failed':
+          'Could not update your location. Check your browser or device permissions and try again.',
       'admin_dashboard': 'Admin dashboard',
       'payment_cash': 'Cash',
       'payment_card': 'Card',
@@ -926,6 +928,8 @@ class AppLocalizations {
       'location_city_unknown_short': 'City could not be determined.',
     },
     'tr': {
+      'location_update_failed':
+          'Konumunuz güncellenemedi. Tarayıcı veya cihaz izinlerini kontrol edip tekrar deneyin.',
       'admin_dashboard': 'Yönetici paneli',
       'payment_cash': 'Nakit',
       'payment_card': 'Kart',
@@ -1140,6 +1144,8 @@ class AppLocalizations {
       'location_city_unknown_short': 'Şehir belirlenemedi.',
     },
     'ar': {
+      'location_update_failed':
+          'تعذر تحديث موقعك. تحقق من أذونات المتصفح أو الجهاز وحاول مجدداً.',
       'admin_dashboard': 'لوحة تحكم المسؤول',
       'payment_cash': 'نقداً',
       'payment_card': 'بطاقة',
@@ -1354,6 +1360,8 @@ class AppLocalizations {
       'location_city_unknown_short': 'تعذر تحديد المدينة.',
     },
     'fr': {
+      'location_update_failed':
+          'Impossible d’actualiser votre position. Vérifiez les autorisations de votre navigateur ou appareil et réessayez.',
       'admin_dashboard': 'Tableau de bord admin',
       'payment_cash': 'Espèces',
       'payment_card': 'Carte',
@@ -1559,6 +1567,8 @@ class AppLocalizations {
       'enter_wash_name_to_confirm': 'Entrez le nom du lavage pour confirmer',
     },
     'de': {
+      'location_update_failed':
+          'Ihr Standort konnte nicht aktualisiert werden. Prüfen Sie die Browser- oder Geräteberechtigungen und versuchen Sie es erneut.',
       'search_washes': 'Waschstraßen suchen',
       'previous_page': 'Vorherige Seite',
       'next_page': 'Nächste Seite',
@@ -1584,6 +1594,8 @@ class AppLocalizations {
       'enter_wash_name_to_confirm': 'Geben Sie den Namen der Waschanlage zur Bestätigung ein',
     },
     'es': {
+      'location_update_failed':
+          'No se pudo actualizar tu ubicación. Comprueba los permisos del navegador o dispositivo y vuelve a intentarlo.',
       'search_washes': 'Buscar lavados',
       'previous_page': 'Página anterior',
       'next_page': 'Página siguiente',
@@ -1608,6 +1620,8 @@ class AppLocalizations {
       'enter_wash_name_to_confirm': 'Introduce el nombre del lavado para confirmar',
     },
     'nl': {
+      'location_update_failed':
+          'Je locatie kon niet worden bijgewerkt. Controleer de browser- of apparaatmachtigingen en probeer het opnieuw.',
       'search_washes': 'Wasstraten zoeken',
       'previous_page': 'Vorige pagina',
       'next_page': 'Volgende pagina',
