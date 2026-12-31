@@ -216,6 +216,8 @@ void main() {
       await _reveal(tester, heading);
       final nameRect = tester.getRect(heading);
       debugPrint('AUDIT_LAYOUT locale=${layout.$2.languageCode} width=${layout.$1} wash-name width=${nameRect.width.toStringAsFixed(1)} height=${nameRect.height.toStringAsFixed(1)}');
+      // A one-character-wide name column is unreadable even without a RenderFlex exception.
+      expect(nameRect.width, greaterThanOrEqualTo(80), reason: 'Wash identity needs readable horizontal space at phone width.');
       expect(nameRect.left, greaterThanOrEqualTo(0));
       expect(nameRect.right, lessThanOrEqualTo(layout.$1 + .1));
       expect(fixture.reads, containsAll(['washes', 'complaints']));
@@ -295,7 +297,7 @@ void main() {
     await _shutdown(tester, fixture);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
-  testWidgets('AUDIT actual admin complaints and account settings on Turkish phone', (tester) async {
+  testWidgets('AUDIT actual admin complaint resolution on Turkish phone', (tester) async {
     const locale = ui.Locale('tr');
     const l10n = AppLocalizations(locale);
     final fixture = _AdminFixture();
@@ -312,8 +314,16 @@ void main() {
     await tester.tap(resolve);
     await tester.pumpAndSettle();
     expect(fixture.complaintUpdates.single['status'], 'resolved');
+    debugPrint('AUDIT_COMPLAINT mock PATCH resolved; resolved indicator count=find.text(l10n.text('resolved')).evaluate().length');
     expect(find.text(l10n.text('resolved')), findsOneWidget);
+    await _shutdown(tester, fixture);
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
+  testWidgets('AUDIT actual admin account settings on Turkish phone', (tester) async {
+    const locale = ui.Locale('tr');
+    const l10n = AppLocalizations(locale);
+    final fixture = _AdminFixture();
+    await _mount(tester, fixture, width: 414, locale: locale);
     await tester.tap(find.byKey(const ui.ValueKey('account-settings-action')));
     await tester.pumpAndSettle();
     expect(find.byType(AccountSettingsPanel), findsOneWidget);
@@ -338,7 +348,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(fixture.washUpdates, isEmpty);
     expect(fixture.managementCalls, isEmpty);
-    debugPrint('AUDIT_WORKFLOW complaint resolved through mocked update; settings language callback and password cancel completed; no auth requests.');
+    debugPrint('AUDIT_WORKFLOW settings language callback and password cancel completed; no auth requests.');
     await _shutdown(tester, fixture);
   }, timeout: const Timeout(Duration(minutes: 2)));
 }
