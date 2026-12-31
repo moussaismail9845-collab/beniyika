@@ -207,10 +207,12 @@ class _Fixture {
       for(final socket in sockets) { socket.changed(row,old); }
       return _response(null);
     }
-    if(path=='/rest/v1/wash_services' && request.method=='GET') return _response([
-      {'id':'fixture-service','wash_id':_wash,'name':'Fixture wash',
-        'price':100,'price_sedan':100,'price_suv':150,'price_pickup':180,'discount_percent':0},
-    ]);
+    if(path=='/rest/v1/wash_services' && request.method=='GET') {
+      return _response([
+        {'id':'fixture-service','wash_id':_wash,'name':'Fixture wash',
+          'price':100,'price_sedan':100,'price_suv':150,'price_pickup':180,'discount_percent':0},
+      ]);
+    }
     if(path=='/rest/v1/expenses' && request.method=='GET') return _response([]);
     if(path=='/rest/v1/vehicles' && request.method=='GET') {
       final exact=request.url.queryParameters['plate_number']=='eq.27 OLD 444';
