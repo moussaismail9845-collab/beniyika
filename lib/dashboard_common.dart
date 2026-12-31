@@ -8,7 +8,7 @@ import 'app_localizations.dart';
 import 'app_language.dart';
 
 // Dark, layered surfaces follow the draws/coupons app's visual hierarchy.
-// Cyan remains OtoWash's brand accent; gold marks the principal action.
+// Cyan remains OtoWashio's brand accent; gold marks the principal action.
 // Stage colors are deliberately independent from the visual brand palette.
 const dashboardNavy = Color(0xFF122138);
 const dashboardSand = Color(0xFF080F20);

@@ -77,7 +77,7 @@ void main() {
                 ? [
                     {
                       'id': '22222222-2222-4222-8222-222222222222',
-                      'name': 'OtoWash Test',
+                      'name': 'OtoWashio Test',
                       'city': 'Gaziantep',
                       'address': 'Demo street',
                       'is_open': true,

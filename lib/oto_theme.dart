@@ -4,7 +4,7 @@ import 'dashboard_common.dart';
 
 /// Day and night palettes share the same component sizes.
 /// Matches the draws app's navy layers, gold primary actions and outlined
-/// secondary actions, while preserving OtoWash's cyan brand accent.
+/// secondary actions, while preserving OtoWashio's cyan brand accent.
 ThemeData buildOtoWashTheme(String fontFamily,{bool light=false}) {
   final toneText = light ? const Color(0xFF10243D) : dashboardText;
   final toneMuted = light ? const Color(0xFF374C65) : dashboardMuted;

@@ -74,7 +74,7 @@ void main() {
   test('digital invoice includes payment and ticket details', () {
     final invoice = digitalInvoiceMessage(
       const AppLocalizations(Locale('tr')),
-      washName: 'OtoWash',
+      washName: 'OtoWashio',
       customerName: 'Ayşe',
       plate: '34ABC123',
       serviceName: 'İç dış yıkama',
@@ -672,7 +672,7 @@ void main() {
     await tester.pumpWidget(MyApp(client: client));
     await tester.pumpAndSettle();
 
-    expect(find.text('OtoWash'), findsOneWidget);
+    expect(find.text('OtoWashio'), findsOneWidget);
     expect(find.text('Welcome back'), findsOneWidget);
     expect(find.text('Email address'), findsOneWidget);
     expect(find.text('Sign in'), findsOneWidget);
@@ -696,7 +696,7 @@ void main() {
 
     await tester.pumpWidget(MyApp(client: client));
     await tester.pumpAndSettle();
-    expect(find.text('OtoWash'), findsOneWidget);
+    expect(find.text('OtoWashio'), findsOneWidget);
   });
 
   testWidgets('Arabic locale uses right-to-left layout', (

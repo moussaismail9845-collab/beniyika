@@ -30,8 +30,9 @@ void main() {
   test('PWA installation labels are translated in every supported locale', () {
     for (final locale in AppLocalizations.supportedLocales) {
       final l10n = AppLocalizations(locale);
-      expect(l10n.text('pwa_install'), contains('OtoWash'));
-      expect(l10n.text('signup_subtitle'), contains('OtoWash'));
+      expect(l10n.text('app_title'), startsWith('OtoWashio – '));
+      expect(l10n.text('pwa_install'), contains('OtoWashio'));
+      expect(l10n.text('signup_subtitle'), contains('OtoWashio'));
       for (final key in [
         'pwa_install',
         'pwa_install_action',

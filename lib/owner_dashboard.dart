@@ -312,7 +312,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             !snapshot.hasData) {
           return Scaffold(
             appBar: AppBar(
-              title: const Text('OtoWash'),
+              title: const Text('OtoWashio'),
               actions: [
                 AccountSettingsAction(client: widget.client),
               ],
@@ -415,7 +415,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Center(
                     child: WashNameBanner(
-                      name: washName.isEmpty ? 'OtoWash' : washName,
+                      name: washName.isEmpty ? 'OtoWashio' : washName,
                     ),
                   ),
                 ),
@@ -922,7 +922,7 @@ class _WashSetupFormState extends State<_WashSetupForm> {
     if (widget.isStaff) {
       return Scaffold(
         appBar: AppBar(
-          title: const Text('OtoWash'),
+          title: const Text('OtoWashio'),
           actions: [
             AccountSettingsAction(client: widget.client),
           ],
@@ -1389,7 +1389,7 @@ class _ActiveBoardState extends State<ActiveBoard> {
           phone,
           digitalInvoiceMessage(
             dashboardContext.l10n,
-            washName: wash['name']?.toString() ?? 'OtoWash',
+            washName: wash['name']?.toString() ?? 'OtoWashio',
             customerName: ticket['customer_name']?.toString() ?? '',
             plate: ticket['plate_number']?.toString() ?? '—',
             serviceName: ticketServiceLabel(ticket),
@@ -1547,7 +1547,7 @@ class _OwnerError extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('OtoWash'),
+      title: const Text('OtoWashio'),
       actions: [
         AccountSettingsAction(client: client),
       ],
@@ -1832,7 +1832,7 @@ class _AppointmentsTab extends StatelessWidget {
           phone,
           digitalInvoiceMessage(
             context.l10n,
-            washName: wash['name']?.toString() ?? 'OtoWash',
+            washName: wash['name']?.toString() ?? 'OtoWashio',
             customerName: ticket['customer_name']?.toString() ?? '',
             plate: ticket['plate_number']?.toString() ?? '—',
             serviceName: ticketServiceLabel(ticket),

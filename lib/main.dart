@@ -60,7 +60,7 @@ class MyApp extends StatelessWidget {
           navigatorObservers: [MenuDimObserver()],
           themeMode: mode,
           darkTheme: buildOtoWashTheme(fontFamily),
-          title: 'OtoWash',
+          onGenerateTitle: (context) => context.l10n.text('app_title'),
           locale: locale,
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: [
@@ -793,12 +793,18 @@ class _BrandMark extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 11),
-        Text(
-          'OtoWash',
-          style: TextStyle(
-            color: dark ? Theme.of(context).colorScheme.onSurface : Colors.white,
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              'OtoWashio',
+              textDirection: TextDirection.ltr,
+              style: TextStyle(
+                color: dark ? Theme.of(context).colorScheme.onSurface : Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
           ),
         ),
       ],
@@ -892,7 +898,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       'customer' => CustomerDashboard(client: widget.client, user: widget.user),
       _ => Scaffold(
         appBar: AppBar(
-          title: const Text('OtoWash'),
+          title: const Text('OtoWashio'),
           actions: [AccountSettingsAction(client: widget.client)],
         ),
         body: WashDoodleBackground(
