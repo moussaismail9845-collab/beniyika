@@ -232,6 +232,22 @@ void main() {
     expect(servicePriceForVehicleSize({'price': 90}, 'suv'), 90);
   });
 
+  test('tracking WhatsApp link contains only server token and valid recipient', () {
+    const l10n = AppLocalizations(Locale('en'));
+    const token = '00000000-0000-4000-8000-000000000001';
+    expect(normalizedTrackingPhone('0532 123 45 67'), '905321234567');
+    expect(normalizedTrackingPhone('+49 151 12345678'), '4915112345678');
+    expect(normalizedTrackingPhone('abc'), isNull);
+    final uri = trackingWhatsAppUri(l10n, {'customer_phone': '0532 123 45 67', 'track_token': token, 'customer_name': 'Private Person', 'plate_number': 'Private Plate'});
+    expect(uri?.host, 'wa.me');
+    expect(uri?.path, '/905321234567');
+    expect(uri?.queryParameters['text'], contains('https://moussaismail9845-collab.github.io/beniyika/?track=$token'));
+    expect(uri?.queryParameters['text'], isNot(contains('Private Person')));
+    expect(uri?.queryParameters['text'], isNot(contains('Private Plate')));
+    expect(trackingWhatsAppUri(l10n, {'customer_phone': '123', 'track_token': token}), isNull);
+    expect(trackingWhatsAppUri(l10n, {'customer_phone': '05321234567', 'track_token': 'invalid'}), isNull);
+  });
+
   test('request keys are valid random version four UUIDs', () {
     final ids = List.generate(100, (_) => newClientRequestId());
     expect(ids.toSet(), hasLength(100));
@@ -296,6 +312,56 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.text, 'Custom Make Custom Model');
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const flutter.SizedBox());
+      controller.dispose();
+    }
+  });
+
+  testWidgets('vehicle options stay above mobile keyboard with side-by-side fields', (tester) async {
+    tester.view.physicalSize = const Size(360, 760);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    for (final locale in [const Locale('tr'), const Locale('ar')]) {
+      tester.view.resetViewInsets();
+      final controller = flutter.TextEditingController();
+      await tester.pumpWidget(MaterialApp(key: flutter.ValueKey(locale), locale: locale,
+        localizationsDelegates: const [AppLocalizations.delegate, ...flutter.GlobalMaterialLocalizations.delegates],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(appBar: AppBar(title: const Text('Test')),
+          body: flutter.Column(children: [
+            flutter.Expanded(child: flutter.SingleChildScrollView(key: const flutter.ValueKey('keyboard_form_scroll'),
+              padding: const flutter.EdgeInsets.all(16), child: flutter.Column(children: [
+                const flutter.SizedBox(height: 250),
+                VehicleIdentityField(controller: controller, onSelected: (_) {}),
+                const flutter.SizedBox(height: 400),
+              ]))),
+            const flutter.SizedBox(height: 100, child: Text('Fixed footer')),
+          ]))));
+      await tester.pumpAndSettle();
+      final make = find.byKey(const flutter.ValueKey('vehicle_identity_input'));
+      final model = find.byKey(const flutter.ValueKey('vehicle_model_input'));
+      final viewport = find.byKey(const flutter.ValueKey('keyboard_form_scroll'));
+      expect((tester.getRect(make).top - tester.getRect(model).top).abs(), lessThan(1));
+      await tester.ensureVisible(make);
+      await tester.tap(make);
+      await tester.enterText(make, 'Ki');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 340);
+      await tester.pumpAndSettle();
+      final kia = find.text('Kia');
+      expect(kia.hitTestable(), findsOneWidget);
+      expect(tester.getRect(kia).bottom, lessThanOrEqualTo(tester.getRect(viewport).bottom + 1));
+      await tester.tap(kia);
+      await tester.pumpAndSettle();
+      final sportage = find.text('Sportage');
+      expect(sportage.hitTestable(), findsOneWidget);
+      expect(tester.getRect(sportage).bottom, lessThanOrEqualTo(tester.getRect(viewport).bottom + 1));
+      await tester.tap(sportage);
+      await tester.pumpAndSettle();
+      expect(controller.text, 'Kia Sportage');
+      expect(tester.takeException(), isNull);
+      tester.view.resetViewInsets();
       await tester.pumpWidget(const flutter.SizedBox());
       controller.dispose();
     }

@@ -889,7 +889,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _ => Scaffold(
         appBar: AppBar(
           title: const Text('OtoWash'),
-          actions: const [LanguageSwitcher()],
+          actions: [AccountSettingsAction(client: widget.client)],
         ),
         body: WashDoodleBackground(
           child: Center(child: Text(context.l10n.text('unknown_role'))),

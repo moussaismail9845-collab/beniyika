@@ -316,6 +316,29 @@ class OwnerOfflineQueue extends ChangeNotifier {
     });
   }
 
+  /// Wait only on explicit request, never from periodic sync. No message is
+  /// opened by this queue; the caller must verify a saved ticket.
+  Future<void> waitForRequestSync(String id, {Duration timeout = const Duration(seconds: 10)}) async {
+    if (!_usable) return;
+    final deadline = DateTime.now().add(timeout);
+    while (_usable) {
+      final pending = _items.where((item) => item.id == id).firstOrNull;
+      if (pending == null || pending.failure != null) return;
+      final left = deadline.difference(DateTime.now());
+      if (left <= Duration.zero) return;
+      if (!_syncing && (connectionUnavailable || accessUnavailable || storageError)) return;
+      if (!_syncing) unawaited(sync());
+      if (!_syncing) return;
+      final done = Completer<void>();
+      void check() { if ((!_syncing || !_usable) && !done.isCompleted) done.complete(); }
+      addListener(check);
+      check();
+      try { await done.future.timeout(left, onTimeout: () {}); }
+      finally { removeListener(check); }
+      if (connectionUnavailable || accessUnavailable || storageError) return;
+    }
+  }
+
   Future<void> sync() async {
     if (!_usable || _syncing) return;
     _syncing = true;

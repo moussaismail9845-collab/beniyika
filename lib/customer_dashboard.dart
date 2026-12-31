@@ -675,7 +675,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          context.l10n.text(_tab == 0 ? 'find_wash' : 'wash_history'),
+          context.l10n.text(_tab == 0 ? 'find_wash' : _tab == 1 ? 'wash_history' : 'settings'),
         ),
         actions: [
           IconButton(
@@ -684,17 +684,12 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             icon: const Icon(Icons.my_location),
           ),
           const PwaInstallAction(),
-          const LanguageSwitcher(),
-          ChangePasswordAction(client: widget.client),
-          IconButton(
-            tooltip: context.l10n.text('sign_out'),
-            onPressed: widget.client.auth.signOut,
-            icon: const Icon(Icons.logout),
-          ),
+
         ],
       ),
       body: WashDoodleBackground(
-        child: _loading
+        child: IndexedStack(index: _tab == 2 ? 1 : 0, children: [
+          _loading
             ? const Center(child: CircularProgressIndicator())
             : _loadError != null
             ? Center(
@@ -714,7 +709,9 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                   ),
                 ),
               )
-            : IndexedStack(index: _tab, children: [_discover(), _history()]),
+            : IndexedStack(index: _tab == 1 ? 1 : 0, children: [_discover(), _history()]),
+          AccountSettingsPanel(client: widget.client),
+        ]),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
@@ -732,6 +729,11 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
           NavigationDestination(
             icon: Icon(Icons.history),
             label: context.l10n.text('wash_history'),
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings),
+            label: context.l10n.text('settings'),
           ),
         ],
       ),
@@ -1673,30 +1675,26 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
               ),
             ),
           const SizedBox(height: 12),
+          LayoutBuilder(builder: (context, constraints) {
+            final name = TextField(
+              controller: _customerName, onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(labelText: context.l10n.text('customer_name_short_required')),
+            );
+            final phone = TextField(
+              controller: _customerPhone, keyboardType: TextInputType.phone,
+              decoration: InputDecoration(labelText: context.l10n.text('customer_phone_short_optional')),
+            );
+            final narrow = !constraints.maxWidth.isFinite || constraints.maxWidth < 260 || MediaQuery.textScalerOf(context).scale(14) > 21;
+            return narrow
+                ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [name, const SizedBox(height: 8), phone])
+                : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: name), const SizedBox(width: 8), Expanded(child: phone)]);
+          }),
+          const SizedBox(height: 10),
           TextField(
-            controller: _customerName,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              labelText: context.l10n.text('customer_name_required'),
-            ),
-          ),
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: Text(context.l10n.text('additional_details')),
-            children: [
-              TextField(
-                controller: _customerPhone,
-                keyboardType: TextInputType.phone,
-                decoration: InputDecoration(labelText: context.l10n.text('customer_phone_optional')),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _notes,
-                minLines: 1,
-                maxLines: 3,
-                decoration: InputDecoration(labelText: context.l10n.text('notes_optional')),
-              ),
-            ],
+            controller: _notes,
+            minLines: 1,
+            maxLines: 3,
+            decoration: InputDecoration(labelText: context.l10n.text('notes_optional')),
           ),
                 ],
               ),

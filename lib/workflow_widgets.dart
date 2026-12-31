@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' as widgets show TextFieldTapRegion;
+import 'package:flutter/widgets.dart' as widgets show TextFieldTapRegion, WidgetsBindingObserver, WidgetsBinding, Scrollable;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_localizations.dart';
@@ -23,13 +23,68 @@ class VehicleIdentityField extends StatefulWidget {
   State<VehicleIdentityField> createState() => _VehicleIdentityFieldState();
 }
 
-class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
+class _VehicleIdentityFieldState extends State<VehicleIdentityField> with widgets.WidgetsBindingObserver {
   final _make = TextEditingController();
   final _model = TextEditingController();
   final _makeFocus = FocusNode();
   final _modelFocus = FocusNode();
   bool _showMake = false, _showModel = false, _writing = false;
   String _makeKey = '', _lastCombined = '';
+
+  final _sectionKey = GlobalKey();
+  final _fieldsKey = GlobalKey();
+  final _optionsKey = GlobalKey();
+  double _optionsHeight = 200;
+  bool _revealScheduled = false;
+
+  void _scheduleReveal() {
+    if (_revealScheduled || !mounted ||
+        !(_showMake && _makeFocus.hasFocus || _showModel && _modelFocus.hasFocus)) {
+      return;
+    }
+    _revealScheduled = true;
+    widgets.WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealScheduled = false;
+      if (!mounted || !(_showMake && _makeFocus.hasFocus || _showModel && _modelFocus.hasFocus)) {
+        return;
+      }
+      if (_optionsKey.currentContext == null) return;
+      final outer = widgets.Scrollable.maybeOf(context);
+      if (outer == null || !outer.position.hasViewportDimension || !outer.position.hasPixels) {
+        return;
+      }
+      final viewportHeight = outer.position.viewportDimension;
+      final fieldsBox = _fieldsKey.currentContext?.findRenderObject();
+      final fieldsHeight = fieldsBox is RenderBox && fieldsBox.hasSize ? fieldsBox.size.height : 64.0;
+      final cap = (viewportHeight - fieldsHeight - 12).clamp(48.0, 200.0).toDouble();
+      if ((_optionsHeight - cap).abs() > .5) {
+        setState(() => _optionsHeight = cap);
+        _scheduleReveal();
+        return;
+      }
+      final section = _sectionKey.currentContext;
+      final sectionBox = section?.findRenderObject();
+      if (section == null || sectionBox is! RenderBox || !sectionBox.hasSize) {
+        return;
+      }
+      final oversized = sectionBox.size.height > viewportHeight;
+      final target = oversized ? (_optionsKey.currentContext ?? section) : section;
+      final targetBox = target.findRenderObject();
+      final viewportBox = outer.context.findRenderObject();
+      if (targetBox is RenderBox && targetBox.hasSize && viewportBox is RenderBox && viewportBox.hasSize) {
+        final top = targetBox.localToGlobal(Offset.zero).dy;
+        final visibleTop = viewportBox.localToGlobal(Offset.zero).dy;
+        if (top >= visibleTop - 1 && top + targetBox.size.height <= visibleTop + viewportHeight + 1) {
+          return;
+        }
+      }
+      unawaited(widgets.Scrollable.ensureVisible(target, alignment: oversized ? 1 : 0, duration: Duration.zero));
+    });
+  }
+
+  @override
+  void didChangeMetrics() => _scheduleReveal();
+
 
   Iterable<String> get _brands => {...carBrandSuggestions, ...carModelsByBrand.keys};
 
@@ -74,6 +129,7 @@ class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
   @override
   void initState() {
     super.initState();
+    widgets.WidgetsBinding.instance.addObserver(this);
     _readCombined(widget.controller.text);
     widget.controller.addListener(_externalChanged);
     _makeFocus.addListener(_focusChanged);
@@ -107,6 +163,7 @@ class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
       _showMake = _makeFocus.hasFocus;
       _showModel = _modelFocus.hasFocus;
     });
+    _scheduleReveal();
   }
 
   void _publish() {
@@ -129,6 +186,7 @@ class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
     _makeKey = key;
     setState(() { _showMake = true; _showModel = false; });
     _publish();
+    _scheduleReveal();
   }
 
   void _chooseMake(String value) {
@@ -139,6 +197,7 @@ class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
     setState(() { _showMake = false; _showModel = true; });
     _publish();
     _modelFocus.requestFocus();
+    _scheduleReveal();
   }
 
   void _chooseModel(String value) {
@@ -149,6 +208,7 @@ class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
 
   @override
   void dispose() {
+    widgets.WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_externalChanged);
     _makeFocus.removeListener(_focusChanged);
     _modelFocus.removeListener(_focusChanged);
@@ -159,20 +219,22 @@ class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
     super.dispose();
   }
 
-  Widget _options(List<String> choices, ValueChanged<String> onSelected) =>
+  Widget _options(List<String> choices, ValueChanged<String> onSelected, String scope) =>
       Container(
+        key: _optionsKey,
         margin: const EdgeInsets.only(top: 4),
         decoration: BoxDecoration(
           color: dashboardPanel,
           border: Border.all(color: dashboardOutline),
           borderRadius: BorderRadius.circular(12),
         ),
-        constraints: const BoxConstraints(maxHeight: 200),
+        constraints: BoxConstraints(maxHeight: _optionsHeight),
         child: Material(
           type: MaterialType.transparency,
           borderRadius: BorderRadius.circular(12),
           clipBehavior: Clip.antiAlias,
           child: ListView.builder(
+            key: ValueKey(scope),
             primary: false,
             padding: EdgeInsets.zero,
             shrinkWrap: true,
@@ -198,45 +260,35 @@ class _VehicleIdentityFieldState extends State<VehicleIdentityField> {
         ? (carModelsByBrand[brand] ?? const <String>[])
             .where((m) => vehicleSearchKey(m).startsWith(modelQuery)).toList()
         : const <String>[];
-    // Keep pointer-down on suggestions inside the editable field's tap region.
-    // Otherwise a mouse tap on web may remove the option before pointer-up.
+    final makeField = TextField(
+      key: const ValueKey('vehicle_identity_input'),
+      controller: _make, focusNode: _makeFocus,
+      textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next,
+      onTap: () { setState(() => _showMake = true); _scheduleReveal(); },
+      onChanged: _makeChanged, onSubmitted: (_) { _publish(); _modelFocus.requestFocus(); },
+      decoration: InputDecoration(labelText: context.l10n.text('vehicle_make_label')),
+    );
+    final modelField = TextField(
+      key: const ValueKey('vehicle_model_input'),
+      controller: _model, focusNode: _modelFocus, enabled: _make.text.trim().isNotEmpty,
+      textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.done,
+      onTap: () { setState(() => _showModel = true); _scheduleReveal(); },
+      onChanged: (_) { setState(() => _showModel = true); _publish(); _scheduleReveal(); },
+      onSubmitted: (_) { _publish(); _modelFocus.unfocus(); },
+      decoration: InputDecoration(labelText: context.l10n.text('vehicle_model_label')),
+    );
     return widgets.TextFieldTapRegion(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            key: const ValueKey('vehicle_identity_input'),
-            controller: _make,
-            focusNode: _makeFocus,
-            textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.next,
-            onTap: () => setState(() => _showMake = true),
-            onChanged: _makeChanged,
-            onSubmitted: (_) { _publish(); _modelFocus.requestFocus(); },
-            decoration: InputDecoration(
-              labelText: context.l10n.text('vehicle_make_label'),
-              prefixIcon: const Icon(Icons.directions_car_outlined),
-            ),
-          ),
-          if (makes.isNotEmpty) _options(makes, _chooseMake),
-          const SizedBox(height: 12),
-          TextField(
-            key: const ValueKey('vehicle_model_input'),
-            controller: _model,
-            focusNode: _modelFocus,
-            enabled: _make.text.trim().isNotEmpty,
-            textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.done,
-            onTap: () => setState(() => _showModel = true),
-            onChanged: (_) { setState(() => _showModel = true); _publish(); },
-            onSubmitted: (_) { _publish(); _modelFocus.unfocus(); },
-            decoration: InputDecoration(
-              labelText: context.l10n.text('vehicle_model_label'),
-            ),
-          ),
-          if (models.isNotEmpty) _options(models, _chooseModel),
-        ],
-      ),
+      child: Column(key: _sectionKey, mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          LayoutBuilder(key: _fieldsKey, builder: (context, constraints) {
+            final narrow = !constraints.maxWidth.isFinite || constraints.maxWidth < 260 || MediaQuery.textScalerOf(context).scale(14) > 21;
+            return narrow
+                ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [makeField, const SizedBox(height: 8), modelField])
+                : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: makeField), const SizedBox(width: 8), Expanded(child: modelField)]);
+          }),
+          if (makes.isNotEmpty) _options(makes, _chooseMake, 'make:$makeQuery')
+          else if (models.isNotEmpty) _options(models, _chooseModel, 'model:$brand:$modelQuery'),
+        ]),
     );
   }
 }
@@ -357,12 +409,14 @@ class WorkflowActionButton extends StatefulWidget {
     required this.icon,
     required this.action,
     this.outlined = false,
+    this.compact = false,
   });
 
   final String label;
   final IconData icon;
   final Future<void> Function()? action;
   final bool outlined;
+  final bool compact;
 
   @override
   State<WorkflowActionButton> createState() => _WorkflowActionButtonState();
@@ -392,6 +446,21 @@ class _WorkflowActionButtonState extends State<WorkflowActionButton> {
           )
         : Icon(widget.icon);
     final action = _busy || widget.action == null ? null : _run;
+    if (widget.compact) {
+      return Tooltip(
+        message: widget.label,
+        child: SizedBox(
+          width: 88,
+          height: 48,
+          child: FilledButton(
+            style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6), minimumSize: const Size(48, 48)),
+            onPressed: action,
+            child: _busy ? icon : FittedBox(fit: BoxFit.scaleDown,
+              child: Text(widget.label, maxLines: 1, softWrap: false)),
+          ),
+        ),
+      );
+    }
     final label = Text(widget.label);
     return widget.outlined
         ? OutlinedButton.icon(

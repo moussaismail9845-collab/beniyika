@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'app_localizations.dart';
+import 'app_language.dart';
 
 // Dark, layered surfaces follow the draws/coupons app's visual hierarchy.
 // Cyan remains OtoWash's brand accent; gold marks the principal action.
@@ -623,6 +624,40 @@ Future<void> launchExternal(
   }
 }
 
+String? normalizedTrackingPhone(String raw) {
+  var value = raw.trim();
+  for (var digit = 0; digit < 10; digit++) {
+    value = value.replaceAll(String.fromCharCode(0x0660 + digit), '$digit')
+        .replaceAll(String.fromCharCode(0x06f0 + digit), '$digit');
+  }
+  value = value.replaceAll(RegExp(r'[\s().-]'), '');
+  if (!RegExp(r'^\+?\d+$').hasMatch(value)) return null;
+  String digits;
+  if (value.startsWith('+')) { digits = value.substring(1); }
+  else if (value.startsWith('00')) { digits = value.substring(2); }
+  else if (RegExp(r'^0[2-5]\d{9}$').hasMatch(value)) { digits = '90${value.substring(1)}'; }
+  else if (RegExp(r'^[2-5]\d{9}$').hasMatch(value)) { digits = '90$value'; }
+  else if (RegExp(r'^90[2-5]\d{9}$').hasMatch(value)) { digits = value; }
+  else { return null; }
+  return RegExp(r'^[1-9]\d{6,14}$').hasMatch(digits) ? digits : null;
+}
+
+Uri? trackingWhatsAppUri(AppLocalizations l10n, Map<String, dynamic> ticket) {
+  final digits = normalizedTrackingPhone(ticket['customer_phone']?.toString() ?? '');
+  final token = ticket['track_token']?.toString().trim() ?? '';
+  if (digits == null || !RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', caseSensitive: false).hasMatch(token)) {
+    return null;
+  }
+  final link = Uri.https('moussaismail9845-collab.github.io', '/beniyika/', {'track': token});
+  return Uri.https('wa.me', '/$digits', {'text': l10n.text('tracking_share_template').replaceAll('{link}',link.toString())});
+}
+
+Future<bool> tryOpenTrackingWhatsApp(Uri uri) async {
+  if (uri.scheme != 'https' || uri.host != 'wa.me') return false;
+  try { return await launchUrl(uri, mode: LaunchMode.externalApplication); }
+  catch (_) { return false; }
+}
+
 Future<void> launchWhatsApp(
   BuildContext context,
   String phone,
@@ -639,6 +674,104 @@ Future<void> launchWhatsApp(
     'text': message,
   });
   await launchExternal(context, uri, mode: LaunchMode.externalApplication);
+}
+
+class AccountSettingsPanel extends StatefulWidget {
+  const AccountSettingsPanel({super.key, required this.client, this.onBusinessSettings, this.onSignOut});
+  final SupabaseClient client;
+  final VoidCallback? onBusinessSettings;
+  final Future<void> Function()? onSignOut;
+  @override
+  State<AccountSettingsPanel> createState() => _AccountSettingsPanelState();
+}
+class _AccountSettingsPanelState extends State<AccountSettingsPanel> {
+  bool _signingOut = false;
+
+  Future<void> _chooseLanguage() async {
+    final current = Localizations.localeOf(context).languageCode;
+    final code = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text(dialogContext.l10n.text('language')),
+        children: [
+          for (final entry in AppLocalizations.languageNames.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, entry.key),
+              child: Row(children: [Expanded(child: Text(entry.value)), if (entry.key == current) const Icon(Icons.check)]),
+            ),
+        ],
+      ),
+    );
+    if (code != null && mounted) selectedAppLocale.value = Locale(code);
+  }
+
+  Future<void> _signOut() async {
+    if (_signingOut) return;
+    setState(() => _signingOut = true);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      if (widget.onSignOut != null) {
+        await widget.onSignOut!();
+      } else {
+        await widget.client.auth.signOut();
+      }
+    } catch (error) {
+      if (messenger?.mounted == true) messenger!.showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = Localizations.localeOf(context).languageCode;
+    final l10n = context.l10n;
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      if (widget.onBusinessSettings != null) ...[
+        Text(l10n.text('business_settings'), style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Card(child: ListTile(
+          leading: const Icon(Icons.local_car_wash_outlined),
+          title: Text(l10n.text('wash_settings')),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: widget.onBusinessSettings,
+        )),
+        const SizedBox(height: 12),
+      ],
+      Text(l10n.text('account_settings'), style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 8),
+      Card(child: Column(children: [
+        ListTile(leading: const Icon(Icons.language), title: Text(l10n.text('language')),
+          subtitle: Text(AppLocalizations.languageNames[current] ?? current), trailing: const Icon(Icons.chevron_right), onTap: _chooseLanguage),
+        const Divider(height: 1),
+        ListTile(leading: const Icon(Icons.lock_outline), title: Text(l10n.text('change_password')),
+          trailing: const Icon(Icons.chevron_right), onTap: () => showDialog<void>(context: context,builder: (_) => _ChangePasswordDialog(client: widget.client))),
+        const Divider(height: 1),
+        ListTile(leading: Icon(Icons.logout, color: Theme.of(context).colorScheme.error),
+          title: Text(l10n.text('sign_out'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          trailing: _signingOut ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+          onTap: _signingOut ? null : _signOut),
+      ])),
+    ]);
+  }
+}
+
+class AccountSettingsAction extends StatelessWidget {
+  const AccountSettingsAction({super.key, required this.client});
+  final SupabaseClient client;
+  @override
+  Widget build(BuildContext context) => IconButton(
+    key: const ValueKey('account-settings-action'),
+    tooltip: context.l10n.text('settings'),
+    icon: const Icon(Icons.settings_outlined),
+    onPressed: () => showModalBottomSheet<void>(
+      context: context, isScrollControlled: true, useSafeArea: true,
+      builder: (sheetContext) => SafeArea(child: FractionallySizedBox(heightFactor: .65, child: AccountSettingsPanel(client: client, onSignOut: () async {
+        Navigator.of(sheetContext).pop();
+        await client.auth.signOut();
+      }))),
+    ),
+  );
 }
 
 class ChangePasswordAction extends StatelessWidget {
