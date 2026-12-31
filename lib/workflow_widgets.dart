@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' as widgets show TextFieldTapRegion, WidgetsBindingObserver, WidgetsBinding, Scrollable;
-import 'package:flutter/rendering.dart' show RenderBox;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_localizations.dart';
