@@ -1315,7 +1315,7 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
     final size = row['car_size']?.toString();
     setState(() {
       _size = const ['sedan','suv','pickup'].contains(size) ? size : suggestedCarSize(_brandModel.text);
-      _suggestedSize = false;
+      _suggestedSize = _size != null;
     });
     _updatePrices();
   }
@@ -1332,7 +1332,12 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
 
   void _suggestSize(String info) {
     final guess = suggestedCarSize(info);
-    if (guess != null && (_size == null || _suggestedSize)) {
+    if (guess == null && _suggestedSize) {
+      setState(() { _size = null; _suggestedSize = false; });
+      _updatePrices();
+      return;
+    }
+    if (guess != null && _size != guess) {
       setState(() {
         _size = guess;
         _suggestedSize = true;
@@ -1510,16 +1515,7 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
       for (final service in widget.services.where(
         (row) => _services.contains(row['name']?.toString()),
       )) {
-        final price = switch (_size) {
-          'sedan' => service['price_sedan'],
-          'suv' => service['price_suv'],
-          'pickup' => service['price_pickup'],
-          _ => null,
-        };
-        _price += priceAfterDiscount(
-          price ?? service['price'],
-          service['discount_percent'],
-        );
+        _price += servicePriceForVehicleSize(service, _size);
       }
     });
   }
@@ -1608,14 +1604,7 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
               contentPadding: EdgeInsets.zero,
               value: _services.contains(service['name']?.toString()),
               title: Text(service['name']?.toString() ?? ''),
-              subtitle: Text(money(priceAfterDiscount(
-                switch (_size) {
-                  'sedan' => service['price_sedan'] ?? service['price'],
-                  'suv' => service['price_suv'] ?? service['price'],
-                  'pickup' => service['price_pickup'] ?? service['price'],
-                  _ => service['price'],
-                }, service['discount_percent'],
-              ))),
+              subtitle: Text(money(servicePriceForVehicleSize(service, _size))),
               dense: true,
               onChanged: (selected) {
                 final name = service['name']?.toString();

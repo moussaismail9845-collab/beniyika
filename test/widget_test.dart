@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show Size;
+import 'dart:ui' show Size, PointerDeviceKind;
 
 import 'package:beniyika/app_language.dart';
 import 'package:beniyika/app_localizations.dart';
@@ -134,6 +134,8 @@ void main() {
     expect(carBrandModelOptions('skoda oct'), contains('Škoda Octavia'));
     expect(carBrandModelOptions('invented model'), isEmpty);
     expect(suggestedCarSize('Toyota Corolla'), 'sedan');
+    expect(suggestedCarSize('Kia Rio'), 'sedan');
+    expect(suggestedCarSize('Kia Sportage'), 'suv');
     expect(suggestedCarSize('Toyota Hilux'), 'pickup');
     expect(suggestedCarSize('Toyota RAV4'), 'suv');
     expect(suggestedCarSize('Custom vehicle'), isNull);
@@ -210,7 +212,8 @@ void main() {
       expect(find.text(AppLocalizations(locale).text('book')).hitTestable(),findsOneWidget);
       await tester.tap(find.text('27 AB 123'));
       await tester.pumpAndSettle();
-      expect(find.text('Toyota Corolla'), findsOneWidget);
+      expect(find.text('Toyota'), findsOneWidget);
+      expect(find.text('Corolla'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.drag(find.byType(flutter.ListView).first,const flutter.Offset(0,-600));
       await tester.pumpAndSettle();
@@ -219,33 +222,83 @@ void main() {
     }
   });
 
+  test('vehicle size selects correct class price and retains zero and fallback', () {
+    final service = {'price': 90, 'price_sedan': 100, 'price_suv': 130, 'price_pickup': 150};
+    expect(servicePriceForVehicleSize(service, suggestedCarSize('Kia Rio')), 100);
+    expect(servicePriceForVehicleSize(service, suggestedCarSize('Kia Sportage')), 130);
+    expect(servicePriceForVehicleSize(service, 'pickup'), 150);
+    expect(servicePriceForVehicleSize(service, null), 90);
+    expect(servicePriceForVehicleSize({'price': 90, 'price_suv': 0}, 'suv'), 0);
+    expect(servicePriceForVehicleSize({'price': 90}, 'suv'), 90);
+  });
+
   test('request keys are valid random version four UUIDs', () {
     final ids = List.generate(100, (_) => newClientRequestId());
     expect(ids.toSet(), hasLength(100));
     expect(ids.every((id) => RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$').hasMatch(id)), isTrue);
   });
 
-  testWidgets('vehicle autocomplete updates the actual shared controller', (tester) async {
-    final controller = flutter.TextEditingController();
-    String? chosen;
-    await tester.pumpWidget(MaterialApp(
-      locale: const Locale('en'),
-      localizationsDelegates: const [AppLocalizations.delegate],
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: Scaffold(body: VehicleIdentityField(controller:controller, onSelected:(v) => chosen=v)),
-    ));
-    await tester.pumpAndSettle();
-    final field = find.byKey(const flutter.ValueKey('vehicle_identity_input'));
-    expect(field, findsOneWidget);
-    await tester.tap(field);
-    await tester.enterText(field, 'Toyota co');
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Toyota Corolla').last);
-    await tester.pumpAndSettle();
-    expect(chosen, 'Toyota Corolla');
-    expect(controller.text, 'Toyota Corolla');
-    await tester.pumpWidget(const flutter.SizedBox());
-    controller.dispose();
+  testWidgets('separate vehicle make and model select reliably with mouse and touch', (tester) async {
+    for (final locale in [const Locale('en'), const Locale('ar')]) {
+      final controller = flutter.TextEditingController();
+      String? chosen;
+      await tester.pumpWidget(MaterialApp(
+        key: flutter.ValueKey(locale), locale: locale,
+        localizationsDelegates: const [AppLocalizations.delegate, ...flutter.GlobalMaterialLocalizations.delegates],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: VehicleIdentityField(controller: controller, onSelected: (v) => chosen = v)),
+      ));
+      await tester.pumpAndSettle();
+      final make = find.byKey(const flutter.ValueKey('vehicle_identity_input'));
+      final model = find.byKey(const flutter.ValueKey('vehicle_model_input'));
+      await tester.tap(make);
+      await tester.enterText(make, 'Ki');
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(tester.getCenter(find.text('Kia')), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      expect(find.text('Kia'), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(controller.text, 'Kia');
+      expect(find.text('Sportage'), findsOneWidget);
+      expect(find.text('Corolla'), findsNothing);
+      await tester.enterText(model, 'Spo');
+      await tester.pumpAndSettle();
+      expect(find.text('Rio'), findsNothing);
+      await tester.tap(find.text('Sportage'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(controller.text, 'Kia Sportage');
+      expect(chosen, 'Kia Sportage');
+      expect(suggestedCarSize(chosen!), 'suv');
+      await tester.tap(make);
+      await tester.enterText(make, 'Toy');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Toyota'));
+      await tester.pumpAndSettle();
+      expect(controller.text, 'Toyota');
+      expect(find.text('Sportage'), findsNothing);
+      await tester.ensureVisible(find.text('Corolla'));
+      await tester.tap(find.text('Corolla'));
+      await tester.pumpAndSettle();
+      expect(controller.text, 'Toyota Corolla');
+      expect(suggestedCarSize(chosen!), 'sedan');
+      controller.text = 'Land Rover Defender';
+      await tester.pumpAndSettle();
+      expect(find.text('Land Rover'), findsOneWidget);
+      expect(find.text('Defender'), findsOneWidget);
+      controller.text = 'Unknown Coach Mark 2';
+      await tester.pumpAndSettle();
+      expect(controller.text, 'Unknown Coach Mark 2');
+      await tester.tap(make);
+      await tester.enterText(make, 'Custom Make');
+      await tester.tap(model);
+      await tester.enterText(model, 'Custom Model');
+      await tester.pumpAndSettle();
+      expect(controller.text, 'Custom Make Custom Model');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const flutter.SizedBox());
+      controller.dispose();
+    }
   });
 
   testWidgets('action button ignores a second tap while the first is running', (tester) async {

@@ -51,6 +51,8 @@ class AppLocalizations {
 
   static const _workflowStrings = <String, Map<String, String>>{
     'en': {
+      'vehicle_make_label': 'Vehicle make',
+      'vehicle_model_label': 'Vehicle model',
       'wash_action_cancel': 'Cancel',
       'wash_archive_action': 'Archive wash',
       'wash_restore_action': 'Restore wash',
@@ -82,6 +84,8 @@ class AppLocalizations {
       'booking_in_progress': 'Booking in progress',
     },
     'tr': {
+      'vehicle_make_label': 'Araç markası',
+      'vehicle_model_label': 'Araç modeli',
       'wash_action_cancel': 'İptal',
       'wash_archive_action': 'Yıkamayı arşivle',
       'wash_restore_action': 'Yıkamayı geri yükle',
@@ -113,6 +117,8 @@ class AppLocalizations {
       'booking_in_progress': 'Rezervasyon yapılıyor',
     },
     'ar': {
+      'vehicle_make_label': 'ماركة السيارة',
+      'vehicle_model_label': 'طراز السيارة',
       'wash_action_cancel': 'إلغاء',
       'wash_archive_action': 'أرشفة المغسلة',
       'wash_restore_action': 'استعادة المغسلة',
@@ -144,6 +150,8 @@ class AppLocalizations {
       'booking_in_progress': 'جارٍ تأكيد الحجز',
     },
     'de': {
+      'vehicle_make_label': 'Fahrzeugmarke',
+      'vehicle_model_label': 'Fahrzeugmodell',
       'wash_action_cancel': 'Abbrechen',
       'wash_archive_action': 'Waschanlage archivieren',
       'wash_restore_action': 'Waschanlage wiederherstellen',
@@ -175,6 +183,8 @@ class AppLocalizations {
       'booking_in_progress': 'Buchung läuft',
     },
     'fr': {
+      'vehicle_make_label': 'Marque du véhicule',
+      'vehicle_model_label': 'Modèle du véhicule',
       'wash_action_cancel': 'Annuler',
       'wash_archive_action': 'Archiver le lavage',
       'wash_restore_action': 'Restaurer le lavage',
@@ -206,6 +216,8 @@ class AppLocalizations {
       'booking_in_progress': 'Réservation en cours',
     },
     'es': {
+      'vehicle_make_label': 'Marca del vehículo',
+      'vehicle_model_label': 'Modelo del vehículo',
       'wash_action_cancel': 'Cancelar',
       'wash_archive_action': 'Archivar lavadero',
       'wash_restore_action': 'Restaurar lavadero',
@@ -237,6 +249,8 @@ class AppLocalizations {
       'booking_in_progress': 'Reserva en curso',
     },
     'nl': {
+      'vehicle_make_label': 'Automerk',
+      'vehicle_model_label': 'Automodel',
       'wash_action_cancel': 'Annuleren',
       'wash_archive_action': 'Wasstraat archiveren',
       'wash_restore_action': 'Wasstraat herstellen',

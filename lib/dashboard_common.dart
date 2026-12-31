@@ -383,14 +383,25 @@ Iterable<String> carBrandModelOptions(String input) {
   return matches.take(24);
 }
 
+/// Apply the same explicit vehicle-size service price in both owner and customer forms.
+double servicePriceForVehicleSize(Map<String, dynamic> service, String? size) {
+  final value = switch (size) {
+    'sedan' => service['price_sedan'],
+    'suv' => service['price_suv'],
+    'pickup' => service['price_pickup'],
+    _ => null,
+  };
+  return priceAfterDiscount(value ?? service['price'], service['discount_percent']);
+}
+
 /// Infer only well-known vehicle shapes; the user can always correct the size.
 String? suggestedCarSize(String info) {
   final key = vehicleSearchKey(info);
   const pickups = ['Ford Ranger','Toyota Hilux','Nissan Navara','Mitsubishi L200','Isuzu D-Max','Volkswagen Amarok','Mazda BT-50','Chevrolet Silverado','Tesla Cybertruck'];
-  const suvs = ['Audi Q','BMW X','BMW iX','Toyota RAV4','Toyota C-HR','Toyota Land Cruiser','Toyota Yaris Cross','Hyundai Tucson','Hyundai Santa Fe','Hyundai Kona','Hyundai Bayon','Kia Sportage','Kia Sorento','Kia Stonic','Nissan Qashqai','Nissan Juke','Nissan X-Trail','Dacia Duster','Togg T10X','Volkswagen Tiguan','Volkswagen T-Roc','Volkswagen T-Cross','Ford Kuga','Ford Puma','Honda CR-V','Honda HR-V','Renault Captur','Renault Austral','Renault Kadjar','Peugeot 2008','Peugeot 3008','Peugeot 5008','Volvo XC','Chery Tiggo','Chery Omoda','Land Rover','Jeep','Mercedes-Benz GLA','Mercedes-Benz GLB','Mercedes-Benz GLC','Mercedes-Benz GLE','Tesla Model Y','Tesla Model X','Škoda Kodiaq','Škoda Karoq','Škoda Kamiq','Opel Mokka','Opel Grandland','Opel Crossland','Porsche Cayenne','Porsche Macan','Suzuki Vitara','Suzuki Jimny','MG ZS','MG HS'];
+  const suvs = ['Audi Q','BMW X','BMW iX','Toyota RAV4','Toyota C-HR','Toyota Land Cruiser','Toyota Yaris Cross','Hyundai Tucson','Hyundai Santa Fe','Hyundai Kona','Hyundai Bayon','Kia Sportage','Kia Sorento','Kia Stonic','Nissan Qashqai','Nissan Juke','Nissan X-Trail','Dacia Duster','Togg T10X','Volkswagen Tiguan','Volkswagen T-Roc','Volkswagen T-Cross','Ford Kuga','Ford Puma','Honda CR-V','Honda HR-V','Renault Captur','Renault Austral','Renault Kadjar','Peugeot 2008','Peugeot 3008','Peugeot 5008','Volvo XC','Chery Tiggo','Chery Omoda','Land Rover','Jeep','Mercedes-Benz GLA','Mercedes-Benz GLB','Mercedes-Benz GLC','Mercedes-Benz GLE','Tesla Model Y','Tesla Model X','Škoda Kodiaq','Škoda Karoq','Škoda Kamiq','Opel Mokka','Opel Grandland','Opel Crossland','Porsche Cayenne','Porsche Macan','Suzuki Vitara','Suzuki Jimny','MG ZS','MG HS','Kia Niro','Kia EV6','Alfa Romeo Stelvio','Alfa Romeo Tonale','BYD Atto 3','BYD Seal U','BYD Tang','Chevrolet Captiva','Citroën C5 Aircross','Hyundai Ioniq 5','Isuzu MU-X','Lexus NX','Lexus RX','Lexus UX','Mazda CX-3','Mazda CX-5','Mazda CX-30','MINI Countryman','Mitsubishi ASX','Mitsubishi Outlander','Mitsubishi Pajero','Nissan Ariya','SEAT Arona','SEAT Ateca','SEAT Tarraco','Subaru Forester','Subaru XV','Subaru Crosstrek','Suzuki S-Cross','Volkswagen ID.4','Volvo EX30'];
   if (pickups.any((model) => key == vehicleSearchKey(model))) return 'pickup';
   if (suvs.any((model) => key.startsWith(vehicleSearchKey(model)))) return 'suv';
-  const small = ['Toyota Corolla','Toyota Yaris','Toyota Camry','Renault Clio','Renault Megane','Renault Fluence','Renault Symbol','Renault Taliant','Fiat Egea','Fiat Tipo','Fiat Linea','Fiat 500','Ford Focus','Ford Fiesta','Volkswagen Golf','Volkswagen Polo','Volkswagen Passat','Honda Civic','Honda City','Honda Accord','Hyundai i10','Hyundai i20','Hyundai i30','Hyundai Accent','Hyundai Elantra','Opel Astra','Opel Corsa','Peugeot 208','Peugeot 308','Tesla Model 3','Togg T10F'];
+  const small = ['Toyota Corolla','Toyota Yaris','Toyota Camry','Renault Clio','Renault Megane','Renault Fluence','Renault Symbol','Renault Taliant','Fiat Egea','Fiat Tipo','Fiat Linea','Fiat 500','Ford Focus','Ford Fiesta','Volkswagen Golf','Volkswagen Polo','Volkswagen Passat','Honda Civic','Honda City','Honda Accord','Hyundai i10','Hyundai i20','Hyundai i30','Hyundai Accent','Hyundai Elantra','Opel Astra','Opel Corsa','Peugeot 208','Peugeot 308','Tesla Model 3','Togg T10F','Kia Rio','Kia Ceed','Kia Cerato','Kia Picanto','Audi A1','Audi A3','Audi A4','Audi A5','Audi A6','Audi A7','Audi A8','BMW 1 Series','BMW 2 Series','BMW 3 Series','BMW 4 Series','BMW 5 Series','BMW 7 Series','BMW i4','Alfa Romeo Giulia','Alfa Romeo Giulietta','BYD Dolphin','BYD Han','BYD Seal','Chevrolet Aveo','Chevrolet Cruze','Chevrolet Malibu','Chevrolet Spark','Citroën C3','Citroën C4','Citroën C-Elysée','Dacia Logan','Dacia Sandero','Dacia Spring','Fiat Panda','Fiat Punto','Ford Mondeo','Honda Jazz','Lexus ES','Lexus IS','Mazda 2','Mazda 3','Mazda 6','Mercedes-Benz A-Class','Mercedes-Benz B-Class','Mercedes-Benz C-Class','Mercedes-Benz E-Class','Mercedes-Benz S-Class','Mercedes-Benz CLA','MG 3','MG 4','MINI Cooper','MINI Clubman','Mitsubishi Colt','Mitsubishi Space Star','Nissan Micra','Nissan Leaf','Nissan Sunny','Opel Insignia','Peugeot 301','Peugeot 508','Porsche 911','Porsche Panamera','Porsche Taycan','SEAT Ibiza','SEAT Leon','Škoda Fabia','Škoda Octavia','Škoda Scala','Škoda Superb','Subaru Impreza','Suzuki Swift','Tesla Model S','Tofaş Doğan','Tofaş Kartal','Tofaş Şahin','Toyota Auris','Volkswagen Jetta','Volvo S60','Volvo S90','Volvo V40','Volvo V60'];
   if (small.any((model) => key == vehicleSearchKey(model))) return 'sedan';
   return null;
 }
