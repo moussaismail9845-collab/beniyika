@@ -9,8 +9,12 @@ BEGIN
   IF current_user IN ('anon','authenticated') THEN
     IF TG_OP='INSERT' AND NEW.paid_subscription_ends_at IS NOT NULL THEN
       RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Paid expiry is server managed';
-    ELSIF TG_OP='UPDATE' AND NEW.paid_subscription_ends_at IS DISTINCT FROM OLD.paid_subscription_ends_at THEN
-      RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Paid expiry is server managed';
+    ELSIF TG_OP='UPDATE' AND (NEW.paid_subscription_ends_at IS DISTINCT FROM OLD.paid_subscription_ends_at
+      OR (OLD.paid_subscription_ends_at IS NOT NULL AND (
+        NEW.subscription_status IS DISTINCT FROM OLD.subscription_status
+        OR NEW.subscription_plan IS DISTINCT FROM OLD.subscription_plan
+        OR NEW.trial_ends_at IS DISTINCT FROM OLD.trial_ends_at))) THEN
+      RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Paid subscriptions must be changed through approved transfer requests';
     END IF;
   END IF;
   RETURN NEW;
@@ -40,7 +44,6 @@ CREATE TABLE beniyika_private.subscription_payment_requests (
   currency text NOT NULL DEFAULT 'TRY' CHECK(currency='TRY'),
   beneficiary text NOT NULL,
   iban text NOT NULL,
-  support_phone text,
   status text NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','pending','approved','rejected')),
   created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
   submitted_at timestamptz,
@@ -120,9 +123,9 @@ BEGIN
   END IF;
   SELECT * INTO c FROM beniyika_private.subscription_payment_config WHERE singleton;
   IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='Subscription payment not configured'; END IF;
-  INSERT INTO beniyika_private.subscription_payment_requests(wash_id,owner_id,wash_name,plan,amount,beneficiary,iban,support_phone)
+  INSERT INTO beniyika_private.subscription_payment_requests(wash_id,owner_id,wash_name,plan,amount,beneficiary,iban)
   VALUES(w.id,auth.uid(),coalesce(w.name,''),p_plan,
-    CASE p_plan WHEN 'monthly' THEN c.monthly_price ELSE c.annual_price END,c.beneficiary,c.iban,c.support_phone)
+    CASE p_plan WHEN 'monthly' THEN c.monthly_price ELSE c.annual_price END,c.beneficiary,c.iban)
   RETURNING * INTO q;
   RETURN to_jsonb(q);
 END; $$;
