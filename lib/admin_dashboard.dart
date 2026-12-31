@@ -6,6 +6,7 @@ import 'app_localizations.dart';
 import 'subscription_payments.dart';
 import 'pwa_install.dart';
 import 'dashboard_common.dart';
+import 'panel_motion.dart';
 
 const _initialQueryTimeout = Duration(seconds: 20);
 
@@ -36,22 +37,29 @@ class AdminDashboard extends StatefulWidget {
 
 class _AdminDashboardState extends State<AdminDashboard> {
   late Future<_AdminData> _data = _loadData();
+  int _page = 0;
   bool _showComplaints = false;
-  String _search = '';
+  final _search = TextEditingController();
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
   String _filter = 'all';
   final Set<String> _saving = {};
 
   List<Map<String, dynamic>> _filteredWashes(
     List<Map<String, dynamic>> washes,
   ) {
-    final query = vehicleSearchKey(_search);
+    final query = vehicleSearchKey(_search.text);
     return washes.where((wash) {
       final status = wash['subscription_status']?.toString();
-      final days = subscriptionDaysRemaining(wash['trial_ends_at']);
+      final days = subscriptionDaysRemaining(status=='trial'?wash['trial_ends_at']:wash['paid_subscription_ends_at']);
+      final archived = wash['is_active']==false;
       final filterMatches =
-          _filter == 'all' ||
+          _filter == 'all' || (_filter=='archive_filter' && archived) || !archived &&
           (_filter == 'trial_expiring'
-              ? status == 'trial' && days != null && days >= 0 && days <= 3
+              ? (status=='trial'||status=='active') && days != null && days >= 0 && days <= 3
               : status == _filter);
       return filterMatches &&
           (query.isEmpty ||
@@ -65,22 +73,26 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
   Future<_AdminData> _loadData() async {
     final results = await Future.wait([
-      widget.client
-          .rpc('get_admin_washes_with_activity')
-          .timeout(_initialQueryTimeout),
-      widget.client
-          .from('wash_complaints')
-          .select()
-          .timeout(_initialQueryTimeout),
+      fetchAllPages((start,end) async => (await widget.client
+          .rpc('admin_wash_page').range(start,end)
+          .timeout(_initialQueryTimeout) as List).cast<Map<String,dynamic>>()),
+      fetchAllPages((start,end) async => await widget.client.from('wash_complaints')
+          .select().order('created_at',ascending:false).order('id').range(start,end).timeout(_initialQueryTimeout)),
     ]);
+    final names={for(final w in results.first) w['id']:w['name']};
+    final complaints=results.last;
+    for(final c in complaints){c['wash_name']=names[c['wash_id']];}
     return _AdminData(
-      washes: (results[0] as List).cast<Map<String, dynamic>>(),
-      complaints: (results[1] as List).cast<Map<String, dynamic>>(),
+      washes: results.first,
+      complaints: [...complaints.where((c)=>!_isResolved(c)),...complaints.where(_isResolved)],
     );
   }
 
   Future<void> _refresh() async {
-    setState(() { _data = _loadData(); });
+    if(!mounted) return;
+    final pending=_loadData();
+    setState(() { _data = pending; });
+    try {await pending;} catch (_) { /* FutureBuilder shows retry. */ }
   }
 
   @override
@@ -97,6 +109,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
             return const Center(child: CircularProgressIndicator());
           }
           final data = snapshot.data!;
+          final rows=_showComplaints?data.complaints:_filteredWashes(data.washes);
+          final page=_page.clamp(0,rows.isEmpty?0:(rows.length-1)~/20).toInt();
+          final visible=rows.skip(page*20).take(20).toList();
           return RefreshIndicator(
             onRefresh: _refresh,
             child: ListView(
@@ -125,21 +140,21 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       context.l10n.text('active'),
                       data.washes
                           .where(
-                            (row) => row['subscription_status'] == 'active',
+                            (row) => row['is_active']!=false && row['subscription_status'] == 'active',
                           )
                           .length,
                     ),
                     _stat(
                       context.l10n.text('trial'),
                       data.washes
-                          .where((row) => row['subscription_status'] == 'trial')
+                          .where((row) => row['is_active']!=false && row['subscription_status'] == 'trial')
                           .length,
                     ),
                     _stat(
                       context.l10n.text('expired'),
                       data.washes
                           .where(
-                            (row) => row['subscription_status'] == 'expired',
+                            (row) => row['is_active']!=false && row['subscription_status'] == 'expired',
                           )
                           .length,
                     ),
@@ -154,20 +169,23 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     ),
                     ButtonSegment(
                       value: true,
-                      label: Text(context.l10n.text('complaints')),
+                      label: Text('${context.l10n.text('complaints')} (${data.complaints.where((c)=>!_isResolved(c)).length})'),
                       icon: Icon(Icons.report_outlined),
                     ),
                   ],
                   selected: {_showComplaints},
                   onSelectionChanged: (value) =>
-                      setState(() => _showComplaints = value.first),
+                      setState(() { _showComplaints = value.first; _page=0; }),
                 ),
                 const SizedBox(height: 12),
+                PanelMotion(index: _showComplaints ? 1 : 0,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (_showComplaints)
-                  _complaintList(data.complaints)
+                  _complaintList(visible)
                 else ...[
                   TextField(
-                    onChanged: (value) => setState(() => _search = value),
+                    controller: _search,
+                    onChanged: (_) => setState(() => _page=0),
                     decoration: InputDecoration(
                       prefixIcon: const Icon(Icons.search),
                       hintText: context.l10n.text('search_admin_washes'),
@@ -183,6 +201,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         'active',
                         'trial',
                         'trial_expiring',
+                        'archive_filter',
                         'expired',
                       ])
                         ChoiceChip(
@@ -192,13 +211,20 @@ class _AdminDashboardState extends State<AdminDashboard> {
                             ),
                           ),
                           selected: _filter == status,
-                          onSelected: (_) => setState(() => _filter = status),
+                          onSelected: (_) => setState(() { _filter = status; _page=0; }),
                         ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  _washList(_filteredWashes(data.washes)),
+                  _washList(visible),
                 ],
+                  ]),
+                ),
+                if(rows.length>20) Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+                  IconButton(tooltip:context.l10n.text('previous_page'),onPressed:page>0?()=>setState(()=>_page=page-1):null,icon:const Icon(Icons.chevron_left)),
+                  Text('${page+1} / ${(rows.length+19)~/20}'),
+                  IconButton(tooltip:context.l10n.text('next_page'),onPressed:(page+1)*20<rows.length?()=>setState(()=>_page=page+1):null,icon:const Icon(Icons.chevron_right)),
+                ]),
               ],
             ),
           );
@@ -215,7 +241,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: const TextStyle(color: dashboardMuted)),
+            Text(label, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             const SizedBox(height: 8),
             Text(
               '$count',
@@ -270,15 +296,16 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                   .text('subscription_status')
                                   .replaceAll(
                                     '{status}',
-                                    wash['subscription_status']?.toString() ??
-                                        context.l10n.text('unknown'),
+                                    context.l10n.text(wash['subscription_status']?.toString() ?? 'unknown'),
                                   ),
                             ),
                             Text(
                               '${context.l10n.text('subscription_plan')}: '
                               '${subscriptionPlanLabel(context.l10n, wash['subscription_status'], wash['subscription_plan'])} · '
-                              '${subscriptionCurrencyCode((widget.user.userMetadata?['country_code'] ?? widget.user.userMetadata?['country'])?.toString())}',
+                              'TRY',
                             ),
+                            if(wash['paid_subscription_ends_at']!=null)
+                              Text(shortDate(wash['paid_subscription_ends_at'])),
                             if (wash['subscription_status'] == 'trial' &&
                                 subscriptionDaysRemaining(
                                       wash['trial_ends_at'],
@@ -298,8 +325,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                               ) ??
                                               99) <=
                                           3
-                                      ? dashboardDanger
-                                      : dashboardMuted,
+                                      ? Theme.of(context).colorScheme.error
+                                      : Theme.of(context).colorScheme.onSurfaceVariant,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -310,16 +337,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                     null)
                               Text(
                                 context.l10n.text('trial_expiry_missing'),
-                                style: const TextStyle(
-                                  color: dashboardDanger,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
                           ],
                         ),
                       ),
-                      Column(
-                        children: [
+                    ],
+                  ),
+                  if(wash['is_active']!=false)
+                    Wrap(spacing:12,crossAxisAlignment:WrapCrossAlignment.center,children: [
+                          Text(context.l10n.text(wash['is_open']==true?'open':'closed')),
                           Tooltip(
                             message: context.l10n.text('activation'),
                             child: Switch(
@@ -330,7 +360,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                         _setWash(wash, {'is_open': value}),
                             ),
                           ),
-                          DropdownButton<String>(
+                          if(wash['paid_subscription_ends_at']==null) DropdownButton<String>(
                             value:
                                 const [
                                   'active',
@@ -365,7 +395,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                     }
                                   },
                           ),
-                          DropdownButton<String>(
+                          if(wash['paid_subscription_ends_at']==null) DropdownButton<String>(
                             value:
                                 const [
                                   'monthly',
@@ -394,10 +424,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                     }
                                   },
                           ),
-                        ],
-                      ),
-                    ],
-                  ),
+                  ]),
                   const SizedBox(height: 8),
                   AdminWashActions(
                     washName:
@@ -438,7 +465,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 [
                   complaint['message'],
                   complaint['description'],
-                  complaint['status'],
+                  complaint['wash_name'],
+                  if(complaint['created_at']!=null) shortDate(complaint['created_at']),
                 ].where((value) => value != null).join('\n'),
               ),
               trailing: _isResolved(complaint)
@@ -568,7 +596,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       return;
     }
     try {
-      await widget.client.from('wash_complaints').update(changes).eq('id', id);
+      await widget.client.from('wash_complaints').update(changes).eq('id', id).select('id').single();
       await _refresh();
     } catch (error) {
       if (mounted) _showError(error);

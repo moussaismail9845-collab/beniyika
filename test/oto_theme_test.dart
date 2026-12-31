@@ -73,7 +73,7 @@ void main() {
           'https://example.test',
           'test-key',
           httpClient: MockClient((request) async {
-            final rows = request.url.path.endsWith('/get_marketplace_washes')
+            final rows = request.url.path.endsWith('/browse_washes')
                 ? [
                     {
                       'id': '22222222-2222-4222-8222-222222222222',

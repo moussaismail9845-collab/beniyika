@@ -224,7 +224,7 @@ class _VehicleIdentityFieldState extends State<VehicleIdentityField> with widget
         key: _optionsKey,
         margin: const EdgeInsets.only(top: 4),
         decoration: BoxDecoration(
-          color: dashboardPanel,
+          color: Theme.of(context).colorScheme.surface,
           border: Border.all(color: dashboardOutline),
           borderRadius: BorderRadius.circular(12),
         ),
@@ -365,7 +365,7 @@ class _TicketStageTimelineState extends State<TicketStageTimeline> {
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
-        color: widget.foreground.withValues(alpha: 0.08),
+        color: (widget.foreground==dashboardText?Theme.of(context).colorScheme.onSurface:widget.foreground).withValues(alpha: 0.08),
       ),
       padding: const EdgeInsets.all(10),
       child: Column(
@@ -380,13 +380,13 @@ class _TicketStageTimelineState extends State<TicketStageTimeline> {
                       context.l10n.text(entry.key == 'ready'
                           ? 'awaiting_delivery'
                           : entry.key),
-                      style: TextStyle(color: widget.foreground, fontSize: 13),
+                      style: TextStyle(color: (widget.foreground==dashboardText?Theme.of(context).colorScheme.onSurface:widget.foreground), fontSize: 13),
                     ),
                   ),
                   Text(
                     stageDurationText(entry.value, unit),
                     style: TextStyle(
-                      color: widget.foreground,
+                      color: (widget.foreground==dashboardText?Theme.of(context).colorScheme.onSurface:widget.foreground),
                       fontWeight: FontWeight.w700,
                       fontSize: 13,
                     ),
