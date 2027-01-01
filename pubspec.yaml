@@ -42,6 +42,7 @@ dependencies:
   geolocator: ^14.2.0
   geocoding: ^5.1.0
   image_picker: ^1.2.4
+  archive: ^3.6.1
   url_launcher: ^6.3.3
 
 dev_dependencies:

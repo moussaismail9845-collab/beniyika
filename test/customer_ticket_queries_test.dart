@@ -67,7 +67,7 @@ class _TicketEndpoint {
 
   Future<http.Response> call(http.Request request) async {
     final path = request.url.path;
-    if (path.endsWith('/get_marketplace_washes') ||
+    if (path.endsWith('/browse_washes') || path.endsWith('/washes') ||
         path.endsWith('/customer_favorites')) {
       return http.Response(
         '[]',

@@ -5,6 +5,7 @@ import 'package:beniyika/app_language.dart';
 import 'package:beniyika/app_localizations.dart';
 import 'package:beniyika/dashboard_common.dart';
 import 'package:beniyika/main.dart';
+import 'package:beniyika/oto_theme.dart';
 import 'package:beniyika/workflow_widgets.dart';
 import 'package:beniyika/customer_dashboard.dart' show BookAppointmentPage;
 import 'package:material_ui/material_ui.dart' as flutter;
@@ -73,7 +74,7 @@ void main() {
   test('digital invoice includes payment and ticket details', () {
     final invoice = digitalInvoiceMessage(
       const AppLocalizations(Locale('tr')),
-      washName: 'OtoWash',
+      washName: 'OtoWashio',
       customerName: 'Ayşe',
       plate: '34ABC123',
       serviceName: 'İç dış yıkama',
@@ -529,6 +530,7 @@ void main() {
     const latinName = 'İstanbul Büyükşehir Belediyesi Oto Yıkama Merkezi';
     await tester.pumpWidget(
       MaterialApp(
+        theme: buildOtoWashTheme('Montserrat'),
         home: Scaffold(
           appBar: AppBar(
             title: null,
@@ -670,7 +672,7 @@ void main() {
     await tester.pumpWidget(MyApp(client: client));
     await tester.pumpAndSettle();
 
-    expect(find.text('OtoWash'), findsOneWidget);
+    expect(find.text('OtoWashio'), findsOneWidget);
     expect(find.text('Welcome back'), findsOneWidget);
     expect(find.text('Email address'), findsOneWidget);
     expect(find.text('Sign in'), findsOneWidget);
@@ -694,7 +696,7 @@ void main() {
 
     await tester.pumpWidget(MyApp(client: client));
     await tester.pumpAndSettle();
-    expect(find.text('OtoWash'), findsOneWidget);
+    expect(find.text('OtoWashio'), findsOneWidget);
   });
 
   testWidgets('Arabic locale uses right-to-left layout', (
@@ -769,14 +771,20 @@ void main() {
       'id', 'name', 'address', 'city', 'phone', 'owner_id', 'logo_url',
       'lat', 'lng', 'latitude', 'longitude', 'is_open', 'is_busy',
       'is_active', 'working_hours', 'created_at', 'rating', 'rating_count',
+      'slot_minutes', 'slot_capacity',
       'loyalty_offer', 'loyalty_target', 'custom_debt_msg',
       'custom_ready_msg', 'staff_perms', 'subscription_plan',
       'subscription_status', 'trial_ends_at',
     };
     const forbidden = {'owner_pin', 'staff_pin'};
+    expect(ownerScheduleSelectColumns.split(',').toSet(),
+        {'working_hours', 'slot_minutes', 'slot_capacity'});
+    expect(customerWashSelectColumns.split(','), contains('slot_minutes'));
+    expect(customerWashSelectColumns.split(','), isNot(contains('slot_capacity')));
     for (final columns in [
       adminWashSelectColumns,
       customerWashSelectColumns,
+      ownerScheduleSelectColumns,
       ownerWashSelectColumns,
     ]) {
       expect(columns, isNotEmpty);
@@ -842,16 +850,14 @@ void main() {
   test('subscription status changes build the expected update payloads', () {
     expect(subscriptionChangesForStatus('active'), {
       'subscription_status': 'active',
-      'is_active': true,
     });
     expect(subscriptionChangesForStatus('expired'), {
       'subscription_status': 'expired',
-      'is_active': false,
     });
     final fixedNow = DateTime.utc(2026, 1, 1, 12);
     final trial = subscriptionChangesForStatus('trial', now: fixedNow);
     expect(trial['subscription_status'], 'trial');
-    expect(trial['is_active'], true);
+    expect(trial.containsKey('is_active'), isFalse);
     final endsAt = DateTime.parse(trial['trial_ends_at'] as String);
     expect(
       endsAt.difference(fixedNow).inDays,

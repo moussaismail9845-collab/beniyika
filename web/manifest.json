@@ -1,11 +1,12 @@
 {
-    "name": "OtoWash",
-    "short_name": "OtoWash",
+    "name": "OtoWashio – Oto Yıkama ve Randevu",
+    "lang": "tr",
+    "short_name": "OtoWashio",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#080F20",
     "theme_color": "#122138",
-    "description": "OtoWash — منصة خدمات الغسيل.",
+    "description": "OtoWashio ile oto yıkama randevusu alın veya işletmenizi yönetin.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

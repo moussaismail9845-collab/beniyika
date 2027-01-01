@@ -8,7 +8,7 @@ import 'app_localizations.dart';
 import 'app_language.dart';
 
 // Dark, layered surfaces follow the draws/coupons app's visual hierarchy.
-// Cyan remains OtoWash's brand accent; gold marks the principal action.
+// Cyan remains OtoWashio's brand accent; gold marks the principal action.
 // Stage colors are deliberately independent from the visual brand palette.
 const dashboardNavy = Color(0xFF122138);
 const dashboardSand = Color(0xFF080F20);
@@ -162,7 +162,9 @@ const adminWashSelectColumns =
 /// Columns fetched for each wash row in the customer browse/search list.
 const customerWashSelectColumns =
     'id,name,address,city,phone,logo_url,is_open,is_busy,rating,rating_count,'
-    'loyalty_offer,loyalty_target,latitude,longitude';
+    'loyalty_offer,loyalty_target,latitude,longitude,working_hours,slot_minutes';
+
+const ownerScheduleSelectColumns = 'working_hours,slot_minutes,slot_capacity';
 
 /// Columns fetched for the single wash loaded by the owner dashboard.
 const ownerWashSelectColumns =
@@ -205,14 +207,13 @@ String subscriptionPlanLabel(
 Map<String, dynamic> subscriptionChangesForStatus(String status, {DateTime? now}) {
   switch (status) {
     case 'active':
-      return {'subscription_status': 'active', 'is_active': true};
+      return {'subscription_status': 'active'};
     case 'expired':
-      return {'subscription_status': 'expired', 'is_active': false};
+      return {'subscription_status': 'expired'};
     case 'trial':
       final base = (now ?? DateTime.now()).toUtc();
       return {
         'subscription_status': 'trial',
-        'is_active': true,
         'trial_ends_at': base
             .add(const Duration(days: subscriptionTrialDays))
             .toIso8601String(),
@@ -451,7 +452,7 @@ class WashDoodleBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
+    decoration: Theme.of(context).brightness==Brightness.light?const BoxDecoration(color:Color(0xFFF0F4FA)):const BoxDecoration(
       gradient: RadialGradient(
         center: Alignment.topRight,
         radius: 1.3,
@@ -459,10 +460,13 @@ class WashDoodleBackground extends StatelessWidget {
         stops: [0, .9],
       ),
     ),
-    child: SizedBox.expand(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: child,
+    child: Material(
+      type: MaterialType.transparency,
+      child: SizedBox.expand(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: child,
+        ),
       ),
     ),
   );
@@ -567,7 +571,10 @@ double maxPickupDeliveryFee(
 }
 
 double priceAfterDiscount(Object? price, Object? discountPercent) {
-  return asDouble(price);
+  final cents = (asDouble(price)*100).round();
+  final points = (asDouble(discountPercent).clamp(0,100)*100).round();
+  return ((cents*(10000-points)+5000)~/10000)/100;
+
 }
 
 String percentageText(Object? value) {
@@ -642,6 +649,19 @@ String? normalizedTrackingPhone(String raw) {
   return RegExp(r'^[1-9]\d{6,14}$').hasMatch(digits) ? digits : null;
 }
 
+Uri washBookingLink(Uri base, String washId) {
+  final root = base.scheme == 'https' && base.host.isNotEmpty
+      ? base.resolve('./')
+      : Uri.https('moussaismail9845-collab.github.io', '/beniyika/');
+  return root.replace(queryParameters: {'wash': washId});
+}
+
+String? linkedWashId(Uri uri) {
+  final id = uri.queryParameters['wash'] ?? '';
+  return RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',caseSensitive:false)
+      .hasMatch(id) ? id.toLowerCase() : null;
+}
+
 Uri? trackingWhatsAppUri(AppLocalizations l10n, Map<String, dynamic> ticket) {
   final digits = normalizedTrackingPhone(ticket['customer_phone']?.toString() ?? '');
   final token = ticket['track_token']?.toString().trim() ?? '';
@@ -677,10 +697,11 @@ Future<void> launchWhatsApp(
 }
 
 class AccountSettingsPanel extends StatefulWidget {
-  const AccountSettingsPanel({super.key, required this.client, this.onBusinessSettings, this.onSignOut});
+  const AccountSettingsPanel({super.key, required this.client, this.onBusinessSettings, this.onSignOut, this.businessExtra});
   final SupabaseClient client;
   final VoidCallback? onBusinessSettings;
   final Future<void> Function()? onSignOut;
+  final Widget? businessExtra;
   @override
   State<AccountSettingsPanel> createState() => _AccountSettingsPanelState();
 }
@@ -689,18 +710,9 @@ class _AccountSettingsPanelState extends State<AccountSettingsPanel> {
 
   Future<void> _chooseLanguage() async {
     final current = Localizations.localeOf(context).languageCode;
-    final code = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: Text(dialogContext.l10n.text('language')),
-        children: [
-          for (final entry in AppLocalizations.languageNames.entries)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialogContext, entry.key),
-              child: Row(children: [Expanded(child: Text(entry.value)), if (entry.key == current) const Icon(Icons.check)]),
-            ),
-        ],
-      ),
+    final code = await showChoicePanel<String>(
+      context, title: context.l10n.text('language'), current: current,
+      choices: AppLocalizations.languageNames,
     );
     if (code != null && mounted) selectedAppLocale.value = Locale(code);
   }
@@ -736,11 +748,13 @@ class _AccountSettingsPanelState extends State<AccountSettingsPanel> {
           trailing: const Icon(Icons.chevron_right),
           onTap: widget.onBusinessSettings,
         )),
+        if (widget.businessExtra != null) widget.businessExtra!,
         const SizedBox(height: 12),
       ],
       Text(l10n.text('account_settings'), style: Theme.of(context).textTheme.titleMedium),
       const SizedBox(height: 8),
       Card(child: Column(children: [
+        const ThemePicker(),
         ListTile(leading: const Icon(Icons.language), title: Text(l10n.text('language')),
           subtitle: Text(AppLocalizations.languageNames[current] ?? current), trailing: const Icon(Icons.chevron_right), onTap: _chooseLanguage),
         const Divider(height: 1),
@@ -765,7 +779,7 @@ class AccountSettingsAction extends StatelessWidget {
     tooltip: context.l10n.text('settings'),
     icon: const Icon(Icons.settings_outlined),
     onPressed: () => showModalBottomSheet<void>(
-      context: context, isScrollControlled: true, useSafeArea: true,
+      context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true,
       builder: (sheetContext) => SafeArea(child: FractionallySizedBox(heightFactor: .65, child: AccountSettingsPanel(client: client, onSignOut: () async {
         Navigator.of(sheetContext).pop();
         await client.auth.signOut();

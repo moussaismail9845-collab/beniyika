@@ -11,6 +11,7 @@ import 'app_language.dart';
 import 'app_localizations.dart';
 import 'pwa_install.dart';
 import 'dashboard_common.dart';
+import 'panel_motion.dart';
 import 'customer_ticket_queries.dart';
 import 'workflow_widgets.dart';
 
@@ -95,7 +96,23 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   bool _locationAttempted = false;
   bool _locating = false;
   bool _booking = false;
-  bool _refreshingTickets = false;
+  final _sharedId = linkedWashId(Uri.base);
+  Map<String, dynamic>? _sharedWash;
+  bool _dismissedLink = false;
+  bool _refreshingTickets = false, _stale=false;
+  final _shops=<String,Map<String,dynamic>>{};
+  Future<void> _remember(Iterable<Map<String,dynamic>> tickets) async {
+    final ids=tickets.map((t)=>t['wash_id']?.toString()).whereType<String>().where((id)=>!_shops.containsKey(id)).toSet().toList();
+    if(ids.isEmpty) return;
+    try {
+      for(var i=0;i<ids.length;i+=50){
+        final rows=await widget.client.from('washes').select(customerWashSelectColumns).inFilter('id',ids.skip(i).take(50).toList()).timeout(_initialQueryTimeout);
+        if(!mounted)return;
+        setState(() {for(final row in rows){_shops[row['id'].toString()]=row;}});
+      }
+    } catch(_){if(mounted)setState(()=>_stale=true);}
+  }
+
 
   @override
   void initState() {
@@ -137,6 +154,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             .select()
             .eq('customer_id', widget.user.id)
             .timeout(_initialQueryTimeout),
+        if (_sharedId != null)
+          widget.client.rpc('booking_by_link',params:{'p_wash':_sharedId}).timeout(_initialQueryTimeout),
       ]);
       if (!mounted || ticketsEpoch != _ticketsEpoch) return;
       final washPage = results[0] as _WashPage;
@@ -147,6 +166,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
           _hasMoreWashes = washPage.hasMore;
           _loadingWashes = false;
         }
+        if (_sharedId != null) _sharedWash = results[4] as Map<String,dynamic>?;
         _tickets = (results[1] as List).cast<Map<String, dynamic>>();
         _historyPage = results[2] as CustomerTicketPage;
         _historyPageIndex = 0;
@@ -159,6 +179,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             .toSet();
         _loading = false;
       });
+      unawaited(_remember([..._tickets,..._historyPage.rows]));
     } catch (error) {
       if (mounted && ticketsEpoch == _ticketsEpoch) {
         setState(() {
@@ -182,7 +203,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       final oldStatuses = {for (final ticket in _tickets) ticket['id']: ticket['status']};
       final ready = next.any((ticket) => ticket['status'] == 'ready' &&
           oldStatuses.containsKey(ticket['id']) && oldStatuses[ticket['id']] != 'ready');
-      setState(() => _tickets = next);
+      setState(() { _tickets = next; _stale=false; });
+      unawaited(_remember(next));
       if (_tab == 1 && _historyPageIndex == 0 && !_loadingHistory) {
         unawaited(_loadHistoryPage(0, quiet: true));
       }
@@ -193,7 +215,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         );
       }
     } catch (_) {
-      // Keep the last known tickets when connectivity is interrupted.
+      if(mounted && epoch==_ticketsEpoch)setState(()=>_stale=true);
     } finally {
       _refreshingTickets = false;
     }
@@ -224,11 +246,13 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         if (_historyCursors.length == page) _historyCursors.add(cursor);
         _loadingHistory = false;
       });
+      unawaited(_remember(result.rows));
       if (!quiet && _historyScrollController.hasClients) {
         _historyScrollController.jumpTo(0);
       }
     } catch (error) {
       if (!mounted || requestId != _historyRequestId) return;
+      setState(()=>_stale=true);
       if (!quiet) {
         setState(() => _loadingHistory = false);
         ScaffoldMessenger.of(context)
@@ -244,9 +268,10 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         : null;
     final rows = await widget.client
         .rpc(
-          'get_marketplace_washes',
+          'browse_washes',
           params: {
             'p_city': city,
+            'p_lat':_position?.latitude,'p_lng':_position?.longitude,
             'p_search': search.isEmpty ? null : search,
             'p_offset': page * _washPageSize,
             'p_limit': _washPageSize + 1,
@@ -254,6 +279,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         )
         .timeout(_initialQueryTimeout);
     final washes = (rows as List).cast<Map<String, dynamic>>();
+    for(final w in washes){_shops[w['id'].toString()]=w;}
     return _WashPage(
       washes.take(_washPageSize).toList(),
       washes.length > _washPageSize,
@@ -340,14 +366,14 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             Geocoding().placemarkFromCoordinates(latitude, longitude),
       );
       if (!mounted) return;
-      final cityChanged = detectedCity != _city;
+
       setState(() {
         _city = detectedCity;
         _locationMessage = _city == null
             ? context.l10n.text('location_city_unknown')
             : null;
       });
-      if (cityChanged && !_showAllCities) unawaited(_loadWashPage(0));
+      unawaited(_loadWashPage(0));
     } catch (_) {
       if (mounted) {
         setState(
@@ -372,7 +398,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     rows.sort((a, b) {
       final favoriteOrder = (_favorites.contains(b['id'].toString()) ? 1 : 0)
           .compareTo(_favorites.contains(a['id'].toString()) ? 1 : 0);
-      if (favoriteOrder != 0) return favoriteOrder;
+      if (_position==null && favoriteOrder != 0) return favoriteOrder;
       final distanceA = _distanceTo(a);
       final distanceB = _distanceTo(b);
       if (distanceA != null && distanceB != null) {
@@ -398,7 +424,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     final longitude = asDouble(
       wash['longitude'] ?? wash['lng'] ?? wash['location_lng'],
     );
-    if (position == null || latitude == 0 || longitude == 0) return null;
+    if (position == null || (latitude == 0 && longitude == 0) || wash['latitude']==null || wash['longitude']==null) return null;
     return Geolocator.distanceBetween(
           position.latitude,
           position.longitude,
@@ -558,7 +584,31 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     }
   }
 
-  Future<void> _book(Map<String, dynamic> wash) async {
+  Future<void> _changeVisit(Map<String,dynamic> ticket,bool cancel) async {
+    DateTime? next;
+    if(!cancel){
+      final now=DateTime.now();
+      final date=await showDatePicker(context:context,firstDate:now,lastDate:now.add(const Duration(days:90)));
+      if(!mounted||date==null)return;
+      next=await chooseVisitTime(context,widget.client,ticket['wash_id'].toString(),date);
+      if(!mounted||next==null)return;
+      if(!next.isAfter(now)){
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(context.l10n.text('appointment_time_past'))));return;
+      }
+    }
+    final label=context.l10n.text(cancel?'cancel_visit':'move_visit');
+    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text(label),
+      content:Text("${ticket['plate_number']} ${next==null?'':shortDate(next)}"),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c),child:Text(context.l10n.text('cancel'))),
+        FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(label))]));
+    if(!mounted||ok!=true)return;
+    try{
+      await widget.client.rpc('change_my_visit',params:{'p_ticket':ticket['id'],'p_cancel':cancel,'p_when':next?.toUtc().toIso8601String()}).timeout(_initialQueryTimeout);
+      if(mounted)await _load();
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(context.l10n.text('sub_action_failed'))));}
+  }
+
+  Future<void> _book(Map<String, dynamic> wash,{Map<String,dynamic>? previous}) async {
     if (_booking) return;
     setState(() => _booking = true);
     try {
@@ -572,6 +622,9 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       ]);
       if (!mounted) return;
       final services = results[0];
+      if(services.isEmpty){
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(context.l10n.text('no_packages')))); return;
+      }
       final recentVehicles = results[1];
       final token = await Navigator.of(context).push<String>(
         MaterialPageRoute(
@@ -580,7 +633,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             wash: wash,
             services: services,
             user: widget.user,
-            recentTickets: recentVehicles,
+            recentTickets: recentVehicles, previous:previous,client:widget.client,
             onSubmit: (draft, requestId) => _submitBooking(wash, draft, requestId),
           ),
         ),
@@ -588,7 +641,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       if (token == null || !mounted) return;
       unawaited(HapticFeedback.lightImpact());
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.text('appointment_booked'))),
+        SnackBar(content: Text(context.l10n.text(wash['slot_minutes']==null?'pending_visit':'appointment_booked'))),
       );
       if (token.isNotEmpty) await _showTrackingLink(token);
       if (mounted) await _load();
@@ -610,7 +663,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         'wash_id': wash['id'],
         'customer_id': widget.user.id,
         'customer_name': result.customerName,
-        'customer_phone': result.customerPhone,
+        'customer_phone': result.pickupAddress==null ? result.customerPhone : '+${normalizedTrackingPhone(result.customerPhone)}',
         'plate_number': result.plate.toUpperCase(),
         'car_info': result.carInfo.isEmpty ? null : result.carInfo,
         if (result.pickupAddress != null) 'pickup_address': result.pickupAddress,
@@ -688,7 +741,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
         ],
       ),
       body: WashDoodleBackground(
-        child: IndexedStack(index: _tab == 2 ? 1 : 0, children: [
+        child: PanelMotion(index: _tab, child: IndexedStack(index: _tab == 2 ? 1 : 0, children: [
           _loading
             ? const Center(child: CircularProgressIndicator())
             : _loadError != null
@@ -711,7 +764,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               )
             : IndexedStack(index: _tab == 1 ? 1 : 0, children: [_discover(), _history()]),
           AccountSettingsPanel(client: widget.client),
-        ]),
+        ])),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
@@ -747,6 +800,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       child: ListView(
         padding: const EdgeInsets.all(14),
         children: [
+          if(_stale) Text(context.l10n.text('stale_data')),
           if (tickets.isNotEmpty) ...[
             Text(
               context.l10n.text('your_current_orders'),
@@ -797,10 +851,19 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
                 _locationMessage!,
-                style: const TextStyle(color: dashboardMuted, fontSize: 14),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 14),
               ),
             ),
-          for (final wash in _visibleWashes) _washCard(wash),
+          if (_sharedId != null && !_dismissedLink) ...[
+            Row(children: [
+              const Icon(Icons.link),const SizedBox(width:8),
+              Expanded(child: Text(_sharedWash == null ? context.l10n.text('booking_unavailable') : context.l10n.text('car_wash'))),
+              IconButton(onPressed:()=>setState(()=>_dismissedLink=true),icon:const Icon(Icons.close)),
+            ]),
+            if (_sharedWash != null) _washCard(_sharedWash!),
+          ],
+          for (final wash in _visibleWashes)
+            if (_dismissedLink || _sharedWash == null || wash['id'] != _sharedId) _washCard(wash),
           if (_washes.isNotEmpty || _washPage > 0)
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -834,9 +897,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
 
   Widget _orderCard(Map<String, dynamic> ticket) {
     final status = ticket['status']?.toString() ?? 'waiting';
-    final wash = _washes
-        .where((row) => row['id'] == ticket['wash_id'])
-        .firstOrNull;
+    final wash = _shops[ticket['wash_id']?.toString()];
     final completed = status == 'delivered';
     return Card(
       color: ticketStatusColor(status),
@@ -876,7 +937,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             const SizedBox(height: 8),
             TicketStageTimeline(ticket: ticket, foreground: Colors.white),
             if (status == 'booked')
-              Text(shortDate(ticket['scheduled_time']), style: const TextStyle(color: Colors.white)),
+              Text("${shortDate(ticket['scheduled_time'])} · ${context.l10n.text(ticket['visit_accepted_at']==null?'pending_visit':'confirmed_visit')}",  style: const TextStyle(color: Colors.white)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -890,6 +951,10 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                   icon: const Icon(Icons.chat_bubble_outline),
                   label: Text(context.l10n.text('inquire_add_note')),
                 ),
+                if(ticket['track_token']!=null) IconButton(tooltip:context.l10n.text('tracking_link'),onPressed:()=>_showTrackingLink(ticket['track_token'].toString()),icon:const Icon(Icons.link,color:Colors.white)),
+                if(wash?['phone']?.toString().isNotEmpty==true) IconButton(onPressed:()=>launchExternal(context,Uri(scheme:'tel',path:wash!['phone'].toString())),icon:const Icon(Icons.phone,color:Colors.white)),
+                if(status=='booked') for(final cancel in [false,true])
+                  TextButton(onPressed:()=>_changeVisit(ticket,cancel),child:Text(context.l10n.text(cancel?'cancel_visit':'move_visit'),style:const TextStyle(color:Colors.white))),
                 if (completed && ticket['rating'] == null)
                   FilledButton.icon(
                     onPressed: () => _review(ticket),
@@ -977,7 +1042,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                   onPressed: () => _toggleFavorite(wash),
                   icon: Icon(
                     favorite ? Icons.favorite : Icons.favorite_border,
-                    color: favorite ? dashboardDanger : null,
+                    color: favorite ? Theme.of(context).colorScheme.error : null,
                   ),
                 ),
               ],
@@ -1007,6 +1072,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                 ),
               ],
             ),
+            if(wash['working_hours']?.toString().trim().isNotEmpty==true)
+              Text("${context.l10n.text('hours')} · ${wash['working_hours']}"),
             if (wash['loyalty_offer']?.toString().isNotEmpty == true)
               Align(
                 alignment: AlignmentDirectional.centerStart,
@@ -1023,7 +1090,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                           '{offer}',
                           wash['loyalty_offer'].toString(),
                         ),
-                    style: const TextStyle(color: dashboardBlue),
+                    style: TextStyle(color: dashboardBlue),
                   ),
                 ),
               ),
@@ -1113,9 +1180,14 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                       ' · ${money(ticket['price'])}',
                     ),
                     children: [
+                      if(_shops[ticket['wash_id']] case final shop?) ...[
+                        Text(shop['name']?.toString()??''),
+                        FilledButton(onPressed:shop['is_open']==true&&!_booking?()=>_book(shop,previous:ticket):null,child:Text(context.l10n.text('repeat_visit'))),
+                      ],
+                      Text(context.l10n.text(ticket['status'].toString())),
                       Padding(
                         padding: const EdgeInsets.all(12),
-                        child: TicketStageTimeline(ticket: ticket),
+                        child: TicketStageTimeline(ticket: ticket, foreground:Theme.of(context).colorScheme.onSurface),
                       ),
                     ],
                   ),
@@ -1264,13 +1336,42 @@ class AppointmentDraft {
   final String notes;
 }
 
+Future<DateTime?> chooseVisitTime(BuildContext context,SupabaseClient? client,String wash,DateTime date)async{
+  if(client!=null){
+    try{
+      final times=await client.rpc('available_visit_times',params:{
+        'p_wash':wash,'p_day':date.toIso8601String().substring(0,10),
+      }).timeout(_initialQueryTimeout);
+      if(!context.mounted)return null;
+      if(times is List){
+        if(times.isEmpty){
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(context.l10n.text('slot_taken'))));
+          return null;
+        }
+        return await showDialog<DateTime>(context:context,builder:(c)=>SimpleDialog(
+          title:Text(context.l10n.text('choose_appointment_time')),children:[
+            for(final time in times)SimpleDialogOption(
+              onPressed:()=>Navigator.pop(c,dateTime(time)),child:Text(shortDate(time))),
+          ]));
+      }
+    }catch(_){
+      if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(context.l10n.text('sub_action_failed'))));
+      return null;
+    }
+  }
+  if(!context.mounted)return null;
+  final time=await showTimePicker(context:context,initialTime:TimeOfDay.fromDateTime(DateTime.now().add(const Duration(hours:1))));
+  if(time==null)return null;
+  return DateTime(date.year,date.month,date.day,time.hour,time.minute);
+}
+
 class BookAppointmentPage extends StatefulWidget {
   const BookAppointmentPage({
     super.key,
     required this.wash,
     required this.services,
     required this.user,
-    required this.recentTickets,
+    required this.recentTickets, this.previous,this.client,
     required this.onSubmit,
   });
 
@@ -1278,6 +1379,8 @@ class BookAppointmentPage extends StatefulWidget {
   final List<Map<String, dynamic>> services;
   final User user;
   final List<Map<String, dynamic>> recentTickets;
+  final Map<String,dynamic>? previous;
+  final SupabaseClient? client;
   final Future<String> Function(AppointmentDraft, String) onSubmit;
 
   @override
@@ -1311,6 +1414,18 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
     }).take(5).toList();
   }
 
+  void _prefill(){
+    final t=widget.previous;
+    if(t!=null){
+      _selectRecent(t);
+      _customerName.text=t['customer_name']?.toString()??'';
+      _customerPhone.text=t['customer_phone']?.toString()??'';
+      final names=t['service_names'] is List?t['service_names'] as List:[t['service_name']];
+      _services.addAll(widget.services.where((s)=>names.contains(s['name'])).map((s)=>s['name'].toString()));
+      _updatePrices();
+    }
+  }
+
   void _selectRecent(Map<String, dynamic> row) {
     _plate.text = row['plate_number']?.toString() ?? '';
     _brandModel.text = row['car_info']?.toString() ?? '';
@@ -1333,6 +1448,7 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
   }
 
   void _suggestSize(String info) {
+    if(_size!=null&&!_suggestedSize)return;
     final guess = suggestedCarSize(info);
     if (guess == null && _suggestedSize) {
       setState(() { _size = null; _suggestedSize = false; });
@@ -1354,7 +1470,7 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
       _size != null && _services.isNotEmpty &&
       _customerName.text.trim().isNotEmpty &&
       _scheduled != null && _scheduled!.isAfter(DateTime.now()) &&
-      (!_pickupRequested || (_pickupAddress.text.trim().isNotEmpty && _pickupEndTime != null));
+      (!_pickupRequested || (_pickupAddress.text.trim().length>=5 && normalizedTrackingPhone(_customerPhone.text)!=null && _pickupEndTime != null));
 
   Future<void> _submit() async {
     if (!_canSubmit) return;
@@ -1380,7 +1496,7 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
       if (mounted) Navigator.pop(context, token);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.l10n.text(error.toString().contains('VISIT_UNAVAILABLE')?'slot_taken':'sub_action_failed'))));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -1393,6 +1509,7 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
     _customerName.text =
         widget.user.userMetadata?['full_name']?.toString() ?? '';
     _customerPhone.text = widget.user.userMetadata?['phone']?.toString() ?? '';
+    _prefill();
   }
 
   double get _pickupDeliveryFee =>
@@ -1423,20 +1540,8 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
       initialDate: DateTime.now().add(const Duration(days: 1)),
     );
     if (!mounted || date == null) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(
-        DateTime.now().add(const Duration(hours: 1)),
-      ),
-    );
-    if (!mounted || time == null) return;
-    final scheduled = DateTime(
-      date.year,
-      date.month,
-      date.day,
-      time.hour,
-      time.minute,
-    );
+    final scheduled=await chooseVisitTime(context,widget.client,widget.wash['id'].toString(),date);
+    if(!mounted||scheduled==null)return;
     if (!scheduled.isAfter(DateTime.now())) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.l10n.text('appointment_time_past'))),
@@ -1540,6 +1645,8 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+          if(widget.wash['working_hours']!=null) Text("${context.l10n.text('hours')} · ${widget.wash['working_hours']}"),
+          if(widget.wash['slot_minutes']==null) Text(context.l10n.text('pending_visit')),
           if (_recentVehicles.isNotEmpty) ...[
             Text(context.l10n.text('recent_vehicles'),
                 style: Theme.of(context).textTheme.titleSmall),
@@ -1681,8 +1788,8 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
               decoration: InputDecoration(labelText: context.l10n.text('customer_name_short_required')),
             );
             final phone = TextField(
-              controller: _customerPhone, keyboardType: TextInputType.phone,
-              decoration: InputDecoration(labelText: context.l10n.text('customer_phone_short_optional')),
+              controller: _customerPhone, onChanged:(_)=>setState((){}), keyboardType: TextInputType.phone,
+              decoration: InputDecoration(labelText: context.l10n.text(_pickupRequested?'valid_phone_required':'customer_phone_short_optional')),
             );
             final narrow = !constraints.maxWidth.isFinite || constraints.maxWidth < 260 || MediaQuery.textScalerOf(context).scale(14) > 21;
             return narrow
@@ -1707,6 +1814,12 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if(!_canSubmit&&!_saving)
+                    Text(_pickupRequested && normalizedTrackingPhone(_customerPhone.text)==null?context.l10n.text('valid_phone_required'):
+                      _pickupRequested && _pickupAddress.text.trim().length<5?context.l10n.text('pickup_address_required'):
+                      _plate.text.trim().isEmpty?context.l10n.text('plate_number'):_size==null?context.l10n.text('car_size'):
+                      _services.isEmpty?context.l10n.text('service_package'):_customerName.text.trim().isEmpty?context.l10n.text('customer_name_short_required'):
+                      context.l10n.text('choose_appointment_time'),style:Theme.of(context).textTheme.bodySmall),
                   Text(context.l10n.text('price_label').replaceAll('{price}', money(_displayedPrice)),
                       style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
@@ -1746,7 +1859,7 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
   late Future<Map<String, dynamic>?> _ticket = _load();
   Timer? _clock;
   final Map<String, Future<String?>> _washPhoneRequests = {};
-  bool _refreshing = false;
+  bool _refreshing = false, _trackingStale=false;
 
   Future<Map<String, dynamic>?> _load() async {
     final response = await widget.client
@@ -1797,10 +1910,10 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
       try {
         final fresh = await _load();
         if (mounted && fresh != null) {
-          setState(() => _ticket = Future.value(fresh));
+          setState(() { _trackingStale=false; _ticket = Future.value(fresh); });
         }
       } catch (_) {
-        // Keep the last successful stage.
+        if(mounted)setState(()=>_trackingStale=true);
       } finally {
         _refreshing = false;
       }
@@ -1839,7 +1952,7 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
                   context.l10n.text('tracking_link_not_found'),
                 );
               }
-              return _trackingCard(ticket);
+              return SingleChildScrollView(child:_trackingCard(ticket));
             },
           ),
         ),
@@ -1859,6 +1972,7 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if(_trackingStale) Text(context.l10n.text('stale_data'),style:const TextStyle(color:Colors.white)),
               Text(
                 '${ticket['plate_number'] ?? '—'} · ${ticket['car_info'] ?? ''}',
                 style: Theme.of(context).textTheme.headlineSmall
@@ -1981,7 +2095,7 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.l10n.text('inquiry_sent'))),
         );
-        setState(() => _ticket = _load());
+        setState(() { _ticket = _load(); });
       }
     } catch (error) {
       debugPrint('Error sending inquiry: $error');
@@ -2042,7 +2156,7 @@ class _PublicTrackingScreenState extends State<PublicTrackingScreen> {
                     },
                   );
                   if (context.mounted) Navigator.pop(context);
-                  if (mounted) setState(() => _ticket = _load());
+                  if (mounted) setState(() { _ticket = _load(); });
                 } catch (error) {
                   if (context.mounted) {
                     ScaffoldMessenger.of(

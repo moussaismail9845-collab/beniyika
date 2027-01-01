@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+String plateKey(String s)=>s.toUpperCase().replaceAll(RegExp(r'[\s-]'),'');
 /// Persist ONLY unsent owner walk-ins; never cache sessions, complete customer
 /// lists or privileged dashboard data. Entries are namespaced by owner and wash
 /// and deleted only after an acknowledged/reconciled insert or explicit discard.
@@ -201,17 +202,9 @@ class SupabaseOwnerQueueRemote implements OwnerQueueRemote {
   @override
   Future<bool> activePlateExists(OwnerQueuedVehicle vehicle) async {
     _checkUser(vehicle);
-    final result = await client
-        .from('wash_tickets')
-        .select('id')
-        .eq('wash_id', washId)
-        .eq('plate_number', vehicle.plate)
-        .inFilter('status', ['waiting', 'washing', 'ready'])
-        .limit(1)
-        .retry(enabled: false)
-        .timeout(_timeout);
+    final result=await client.rpc('lookup_vehicle',params:{'p_wash_id':washId,'p_plate':vehicle.plate}).timeout(_timeout);
     _checkUser(vehicle);
-    return result.isNotEmpty;
+    return result['active']==true;
   }
 
   @override
@@ -278,7 +271,7 @@ class OwnerOfflineQueue extends ChangeNotifier {
         return;
       }
       if (_items.any(
-        (item) => item.plate == vehicle.plate && item.id != vehicle.id,
+        (item) => plateKey(item.plate) == plateKey(vehicle.plate) && item.id != vehicle.id,
       )) {
         throw OwnerQueueDuplicate();
       }

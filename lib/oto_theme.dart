@@ -2,10 +2,20 @@ import 'package:material_ui/material_ui.dart';
 
 import 'dashboard_common.dart';
 
-/// A single dark visual system for login, customer, wash and admin screens.
+/// Day and night palettes share the same component sizes.
 /// Matches the draws app's navy layers, gold primary actions and outlined
-/// secondary actions, while preserving OtoWash's cyan brand accent.
-ThemeData buildOtoWashTheme(String fontFamily) {
+/// secondary actions, while preserving OtoWashio's cyan brand accent.
+ThemeData buildOtoWashTheme(String fontFamily,{bool light=false}) {
+  final toneText = light ? const Color(0xFF10243D) : dashboardText;
+  final toneMuted = light ? const Color(0xFF374C65) : dashboardMuted;
+  final toneSand = light ? const Color(0xFFF0F4FA) : dashboardSand;
+  final tonePanel = light ? const Color(0xFFFFFFFF) : dashboardPanel;
+  final tonePanelRaised = light ? const Color(0xFFE6EFFA) : dashboardPanelRaised;
+  final toneControlOutline = light ? const Color(0xFF445F7C) : dashboardControlOutline;
+  final toneOutline = light ? const Color(0xFF617690) : dashboardOutline;
+  final toneBlue = light ? const Color(0xFF005581) : dashboardBlue;
+  final toneDanger = light ? const Color(0xFF9F1A22) : dashboardDanger;
+  final toneSuccess = light ? const Color(0xFF075634) : dashboardSuccess;
   final actionText = TextStyle(
     fontFamily: fontFamily,
     fontSize: 15,
@@ -16,42 +26,48 @@ ThemeData buildOtoWashTheme(String fontFamily) {
   );
   final cardShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(18),
-    side: const BorderSide(color: dashboardOutline),
+    side: BorderSide(color: toneOutline),
   );
   final fieldBorder = OutlineInputBorder(
     borderRadius: BorderRadius.circular(10),
-    borderSide: const BorderSide(color: dashboardControlOutline),
+    borderSide: BorderSide(color: toneControlOutline),
   );
   final focusBorder = fieldBorder.copyWith(
-    borderSide: const BorderSide(color: dashboardBlue, width: 2),
+    borderSide: BorderSide(color: toneBlue, width: 2),
   );
 
+  final dim = light ? const Color(0x66122036) : const Color(0x8201060D);
+  final menuShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(24),
+    side: BorderSide(color: toneOutline.withValues(alpha: .52)),
+  );
   return ThemeData(
     colorScheme: ColorScheme.fromSeed(
-      seedColor: dashboardBlue,
-      brightness: Brightness.dark,
-      primary: dashboardGold,
-      onPrimary: dashboardNavy,
-      primaryContainer: dashboardPanelRaised,
-      onPrimaryContainer: dashboardGold,
-      secondary: dashboardBlue,
+      seedColor: toneBlue,
+      brightness: light?Brightness.light:Brightness.dark,
+      primary: light?dashboardNavy:dashboardGold,
+      onPrimary: light?Colors.white:dashboardNavy,
+      primaryContainer: tonePanelRaised,
+      onPrimaryContainer: light?dashboardNavy:dashboardGold,
+      secondary: toneBlue,
       onSecondary: dashboardNavy,
-      secondaryContainer: dashboardPanelRaised,
-      onSecondaryContainer: dashboardBlue,
-      tertiary: dashboardSuccess,
+      secondaryContainer: tonePanelRaised,
+      onSecondaryContainer: toneBlue,
+      tertiary: toneSuccess,
       onTertiary: dashboardNavy,
-      surface: dashboardPanel,
-      onSurface: dashboardText,
-      onSurfaceVariant: dashboardMuted,
-      surfaceContainer: dashboardPanel,
-      surfaceContainerHigh: dashboardPanelRaised,
-      surfaceContainerHighest: dashboardPanelRaised,
-      outline: dashboardOutline,
-      outlineVariant: dashboardOutline,
-      error: dashboardDanger,
+      surface: tonePanel,
+      onSurface: toneText,
+      onSurfaceVariant: toneMuted,
+      surfaceContainer: tonePanel,
+      surfaceContainerHigh: tonePanelRaised,
+      surfaceContainerHighest: tonePanelRaised,
+      outline: toneOutline,
+      outlineVariant: toneOutline,
+      error: toneDanger,
       onError: dashboardNavy,
     ),
-    scaffoldBackgroundColor: dashboardSand,
+    scaffoldBackgroundColor: toneSand,
+    fontFamilyFallback: const ['Montserrat', 'Cairo'],
     fontFamily: fontFamily,
     materialTapTargetSize: MaterialTapTargetSize.padded,
     visualDensity: VisualDensity.standard,
@@ -105,23 +121,23 @@ ThemeData buildOtoWashTheme(String fontFamily) {
           ),
         ).apply(
           fontFamily: fontFamily,
-          bodyColor: dashboardText,
-          displayColor: dashboardText,
+          bodyColor: toneText,
+          displayColor: toneText,
         ),
     appBarTheme: AppBarTheme(
-      backgroundColor: dashboardNavy,
-      foregroundColor: dashboardText,
+      backgroundColor: light?Colors.white:dashboardNavy,
+      foregroundColor: toneText,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       titleTextStyle: TextStyle(
         fontFamily: fontFamily,
         fontSize: 20,
         fontWeight: FontWeight.w800,
-        color: dashboardText,
+        color: toneText,
       ),
     ),
     cardTheme: CardThemeData(
-      color: dashboardPanel,
+      color: tonePanel,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: const EdgeInsets.symmetric(vertical: 6),
@@ -129,26 +145,26 @@ ThemeData buildOtoWashTheme(String fontFamily) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: dashboardPanelRaised,
+      fillColor: tonePanelRaised,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      labelStyle: const TextStyle(
-        color: dashboardMuted,
+      labelStyle: TextStyle(
+        color: toneMuted,
         fontWeight: FontWeight.w600,
       ),
-      hintStyle: const TextStyle(color: dashboardMuted),
-      prefixIconColor: dashboardBlue,
-      suffixIconColor: dashboardMuted,
+      hintStyle: TextStyle(color: toneMuted),
+      prefixIconColor: toneBlue,
+      suffixIconColor: toneMuted,
       border: fieldBorder,
       enabledBorder: fieldBorder,
       focusedBorder: focusBorder,
       errorBorder: fieldBorder.copyWith(
-        borderSide: const BorderSide(color: dashboardDanger),
+        borderSide: BorderSide(color: toneDanger),
       ),
       focusedErrorBorder: fieldBorder.copyWith(
-        borderSide: const BorderSide(color: dashboardDanger, width: 2),
+        borderSide: BorderSide(color: toneDanger, width: 2),
       ),
-      errorStyle: const TextStyle(
-        color: dashboardDanger,
+      errorStyle: TextStyle(
+        color: toneDanger,
         fontWeight: FontWeight.w700,
       ),
     ),
@@ -156,8 +172,8 @@ ThemeData buildOtoWashTheme(String fontFamily) {
       style: FilledButton.styleFrom(
         backgroundColor: dashboardGold,
         foregroundColor: dashboardNavy,
-        disabledBackgroundColor: dashboardPanelRaised,
-        disabledForegroundColor: dashboardMuted.withValues(alpha: .65),
+        disabledBackgroundColor: tonePanelRaised,
+        disabledForegroundColor: toneMuted.withValues(alpha: .65),
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         shape: actionShape,
@@ -178,9 +194,9 @@ ThemeData buildOtoWashTheme(String fontFamily) {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        backgroundColor: dashboardPanelRaised,
-        foregroundColor: dashboardText,
-        side: const BorderSide(color: dashboardControlOutline),
+        backgroundColor: tonePanelRaised,
+        foregroundColor: toneText,
+        side: BorderSide(color: toneControlOutline),
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         shape: actionShape,
@@ -189,7 +205,7 @@ ThemeData buildOtoWashTheme(String fontFamily) {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: dashboardBlue,
+        foregroundColor: toneBlue,
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         shape: actionShape,
@@ -198,7 +214,7 @@ ThemeData buildOtoWashTheme(String fontFamily) {
     ),
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(
-        foregroundColor: dashboardText,
+        foregroundColor: toneText,
         minimumSize: const Size(48, 48),
         shape: actionShape,
       ),
@@ -208,7 +224,7 @@ ThemeData buildOtoWashTheme(String fontFamily) {
       foregroundColor: dashboardNavy,
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: dashboardNavy,
+      backgroundColor: light?Colors.white:dashboardNavy,
       indicatorColor: dashboardGold,
       indicatorShape: actionShape,
       elevation: 0,
@@ -219,48 +235,93 @@ ThemeData buildOtoWashTheme(String fontFamily) {
           fontSize: 13,
           fontWeight: FontWeight.w700,
           color: states.contains(WidgetState.selected)
-              ? dashboardGold
-              : dashboardMuted,
+              ? (light?dashboardNavy:dashboardGold)
+              : toneMuted,
         ),
       ),
       iconTheme: WidgetStateProperty.resolveWith(
         (states) => IconThemeData(
           color: states.contains(WidgetState.selected)
               ? dashboardNavy
-              : dashboardMuted,
+              : toneMuted,
           size: 24,
         ),
       ),
     ),
-    dialogTheme: DialogThemeData(
-      backgroundColor: dashboardPanel,
+    popupMenuTheme: PopupMenuThemeData(
+      color: light ? tonePanel : tonePanelRaised,
+      shape: menuShape,
       surfaceTintColor: Colors.transparent,
-      shape: cardShape,
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      modalBarrierColor: dim,
+      backgroundColor: tonePanel,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      barrierColor: dim,
+      backgroundColor: light ? tonePanel : tonePanelRaised,
+      surfaceTintColor: Colors.transparent,
+      shape: menuShape,
       titleTextStyle: TextStyle(
         fontFamily: fontFamily,
-        color: dashboardText,
+        color: toneText,
         fontSize: 22,
         fontWeight: FontWeight.w800,
       ),
       contentTextStyle: TextStyle(
         fontFamily: fontFamily,
-        color: dashboardText,
+        color: toneText,
         fontSize: 15,
       ),
     ),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor: dashboardPanelRaised,
+      backgroundColor: tonePanelRaised,
       contentTextStyle: TextStyle(
         fontFamily: fontFamily,
-        color: dashboardText,
+        color: toneText,
         fontSize: 15,
         fontWeight: FontWeight.w600,
       ),
     ),
-    dividerColor: dashboardOutline,
-    progressIndicatorTheme: const ProgressIndicatorThemeData(
-      color: dashboardBlue,
+    dividerColor: toneOutline,
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: toneBlue,
     ),
     useMaterial3: true,
   );
+}
+
+/// Built-in dropdowns and popup menus use a transparent barrier. Leave
+/// dismissal, focus and semantics to that barrier and tint underneath it.
+class MenuDimObserver extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is! PopupRoute || route.barrierColor != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final overlay = route.navigator?.overlay;
+      if (overlay == null || !route.isActive || route.overlayEntries.isEmpty) {
+        return;
+      }
+      final dim = OverlayEntry(
+        builder: (context) => IgnorePointer(
+          child: FadeTransition(
+            opacity: route.animation!,
+            child: ColoredBox(
+              key: const ValueKey('menu-dim'),
+              color: Theme.of(context).dialogTheme.barrierColor ?? Colors.black54,
+            ),
+          ),
+        ),
+      );
+      overlay.insert(dim, below: route.overlayEntries.first);
+      route.completed.whenComplete(() {
+        if (overlay.mounted) dim.remove();
+        dim.dispose();
+      });
+    });
+  }
 }

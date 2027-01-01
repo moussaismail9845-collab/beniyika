@@ -17,7 +17,7 @@ const _supabaseUrl = 'https://tpxdqwaftkvkibesglqw.supabase.co';
 const _supabaseKey = 'sb_publishable_Y2ppf6tn3MZm-kAkWJl4Gg_fkFoC2Ei';
 const passwordRecoveryRedirectUrl =
     'https://moussaismail9845-collab.github.io/beniyika/';
-const _ink = dashboardText;
+
 const _gold = dashboardGold;
 const _requestTimeout = Duration(seconds: 20);
 const _profileQueryTimeout = Duration(seconds: 5);
@@ -38,6 +38,7 @@ Future<void> main() async {
     debugPrint('Supabase initialization did not complete: $error');
     debugPrintStack(stackTrace: stackTrace);
   }
+  unawaited(restoreTheme());
   runApp(MyApp(client: Supabase.instance.client));
 }
 
@@ -55,8 +56,11 @@ class MyApp extends StatelessWidget {
         final fontFamily = (locale ?? deviceLocale).languageCode == 'ar'
             ? 'Cairo'
             : 'Montserrat';
-        return MaterialApp(
-          title: 'OtoWash',
+        return ValueListenableBuilder<ThemeMode>(valueListenable:selectedTheme,builder:(context,mode,_)=>MaterialApp(
+          navigatorObservers: [MenuDimObserver()],
+          themeMode: mode,
+          darkTheme: buildOtoWashTheme(fontFamily),
+          onGenerateTitle: (context) => context.l10n.text('app_title'),
           locale: locale,
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: [
@@ -73,7 +77,7 @@ class MyApp extends StatelessWidget {
             return const Locale('tr');
           },
           debugShowCheckedModeBanner: false,
-          theme: buildOtoWashTheme(fontFamily),
+          theme: buildOtoWashTheme(fontFamily,light:true),
           home: Uri.base.queryParameters['track']?.isNotEmpty == true
               ? PublicTrackingScreen(
                   client: client,
@@ -94,7 +98,7 @@ class MyApp extends StatelessWidget {
                     return AuthScreen(client: client);
                   },
                 ),
-        );
+        ));
       },
     );
   }
@@ -233,7 +237,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         child: Container(
                           clipBehavior: Clip.antiAlias,
                           decoration: BoxDecoration(
-                            color: dashboardPanel,
+                            color: Theme.of(context).colorScheme.surface,
                             border: Border.all(color: dashboardOutline),
                             borderRadius: BorderRadius.circular(20),
                             boxShadow: const [
@@ -296,8 +300,8 @@ class _AuthScreenState extends State<AuthScreen> {
         children: [
           Text(
             l10n.text(_isSignUp ? 'create_account' : 'welcome_back'),
-            style: const TextStyle(
-              color: _ink,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface,
               fontSize: 27,
               fontWeight: FontWeight.w800,
             ),
@@ -307,7 +311,7 @@ class _AuthScreenState extends State<AuthScreen> {
             _isSignUp
                 ? l10n.text('signup_subtitle')
                 : l10n.text('login_subtitle'),
-            style: const TextStyle(color: dashboardMuted, fontSize: 16),
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 16),
           ),
           const PwaInstallAction(showLabel: true),
           const SizedBox(height: 26),
@@ -459,7 +463,7 @@ class _AuthScreenState extends State<AuthScreen> {
             children: [
               Text(
                 l10n.text(_isSignUp ? 'have_account' : 'no_account'),
-                style: const TextStyle(color: dashboardMuted),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
               TextButton(
                 onPressed: _isLoading
@@ -608,8 +612,8 @@ class _FieldLabel extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
         label,
-        style: const TextStyle(
-          color: _ink,
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.onSurface,
           fontSize: 15,
           fontWeight: FontWeight.w700,
         ),
@@ -646,7 +650,7 @@ class _RoleOption extends StatelessWidget {
           duration: const Duration(milliseconds: 160),
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
           decoration: BoxDecoration(
-            color: selected ? dashboardPanelRaised : dashboardPanel,
+            color: selected ? Theme.of(context).colorScheme.surfaceContainerHighest : Theme.of(context).colorScheme.surface,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: selected ? dashboardGold : dashboardOutline,
@@ -655,19 +659,19 @@ class _RoleOption extends StatelessWidget {
           ),
           child: Column(
             children: [
-              Icon(icon, size: 24, color: selected ? dashboardGold : dashboardBlue),
+              Icon(icon, size: 24, color: selected ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.secondary),
               const SizedBox(height: 5),
               Text(
                 title,
-                style: const TextStyle(
-                  color: _ink,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
                   fontWeight: FontWeight.w700,
                   fontSize: 15,
                 ),
               ),
               Text(
                 subtitle,
-                style: const TextStyle(color: dashboardMuted, fontSize: 14),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 14),
               ),
             ],
           ),
@@ -789,12 +793,18 @@ class _BrandMark extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 11),
-        Text(
-          'OtoWash',
-          style: TextStyle(
-            color: dark ? _ink : Colors.white,
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              'OtoWashio',
+              textDirection: TextDirection.ltr,
+              style: TextStyle(
+                color: dark ? Theme.of(context).colorScheme.onSurface : Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
           ),
         ),
       ],
@@ -888,7 +898,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       'customer' => CustomerDashboard(client: widget.client, user: widget.user),
       _ => Scaffold(
         appBar: AppBar(
-          title: const Text('OtoWash'),
+          title: const Text('OtoWashio'),
           actions: [AccountSettingsAction(client: widget.client)],
         ),
         body: WashDoodleBackground(

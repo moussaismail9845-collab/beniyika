@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="tr">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -22,7 +22,23 @@
   <meta name="color-scheme" content="dark">
   <style>html, body { background-color: #080F20; }</style>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="OtoWash — منصة خدمات الغسيل.">
+  <meta name="description" content="OtoWashio ile yakınınızdaki oto yıkamacıları bulun, fiyatları karşılaştırın ve randevu alın. İşletmeniz için araçları ve ödemeleri takip edin.">
+  <link rel="canonical" href="https://moussaismail9845-collab.github.io/beniyika/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="OtoWashio">
+  <meta property="og:title" content="OtoWashio – Oto Yıkama ve Randevu">
+  <meta property="og:description" content="Oto yıkama randevusu alın ve aracınızın durumunu takip edin.">
+  <meta property="og:image" content="https://moussaismail9845-collab.github.io/beniyika/icons/Icon-512.png">
+  <meta property="og:url" content="https://moussaismail9845-collab.github.io/beniyika/">
+  <script>
+    // Only the public address belongs in search results.
+    if (location.search || location.hash.includes('access_token=')) {
+      const robots = document.createElement('meta');
+      robots.name = 'robots';
+      robots.content = 'noindex, nofollow';
+      document.head.appendChild(robots);
+    }
+  </script>
 
   <!--
     Uncomment the tag below to lay the app out underneath the parts of the
@@ -39,13 +55,13 @@
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="OtoWash">
+  <meta name="apple-mobile-web-app-title" content="OtoWashio">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>OtoWash</title>
+  <title>OtoWashio – Oto Yıkama ve Randevu</title>
   <link rel="manifest" href="manifest.json">
   <script src="pwa_install.js"></script>
   <script>
@@ -72,6 +88,14 @@
   </script>
 </head>
 <body>
+  <noscript>
+    <main style="padding:24px;color:white;font-family:system-ui">
+      <h1>OtoWashio</h1>
+      <p>Oto yıkama randevusu almak için JavaScript’i etkinleştirin.</p>
+      <a style="color:#f5cb74" href="tr/">OtoWashio nasıl çalışır?</a>
+      <p lang="ar" dir="rtl"><a style="color:#f5cb74" href="ar/">كيف تحجز غسيل سيارتك مع أوتوواشيو؟</a></p>
+    </main>
+  </noscript>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
@@ -80,6 +104,8 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script src="export.js"></script>
+  <script src="plate_scan.js"></script>
   <script src="release_loader.js"></script>
 </body>
 </html>
