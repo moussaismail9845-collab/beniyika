@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart' as fm show BackButton;
 import 'package:flutter/widgets.dart' as fw show FocusScope;
 import 'package:flutter/services.dart';
 import 'package:geocoding/geocoding.dart';
@@ -20,6 +19,23 @@ import 'workflow_widgets.dart';
 const _initialQueryTimeout = Duration(seconds: 20);
 const _locationCallTimeout = Duration(seconds: 15);
 const _washPageSize = 12;
+
+/// A published base price is shown only when at least one valid tariff exists.
+/// All classes use the same current-price/discount calculation as booking.
+double? lowestWashServicePrice(Iterable<Map<String, dynamic>> services) {
+  double? lowest;
+  for (final service in services) {
+    for (final size in ['sedan', 'suv', 'pickup']) {
+      final raw = service['price_$size'] ?? service['price'];
+      final value = double.tryParse('$raw');
+      if (value == null || !value.isFinite || value < 0) continue;
+      final price = servicePriceForVehicleSize(service, size);
+      if (lowest == null || price < lowest) lowest = price;
+    }
+  }
+  return lowest;
+}
+
 
 /// Reverse geocoding is optional: the user's GPS fix remains useful even
 /// when the platform has no native geocoding implementation.
@@ -103,6 +119,37 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   bool _dismissedLink = false;
   bool _refreshingTickets = false, _stale=false;
   final _shops=<String,Map<String,dynamic>>{};
+  Map<String, double> _visibleWashPrices = {};
+
+  Future<void> _loadVisibleWashPrices(
+    Iterable<Map<String, dynamic>> washes, int requestId,
+  ) async {
+    final ids = washes.map((w) => w['id']?.toString()).whereType<String>()
+        .where((id) => id.isNotEmpty).toSet().toList();
+    if (ids.isEmpty) return;
+    try {
+      // One bounded optional fetch for the visible page, never one query per card.
+      final services = await widget.client.from('wash_services')
+          .select('wash_id,price,price_sedan,price_suv,price_pickup,discount_percent')
+          .inFilter('wash_id', ids).limit(1000).timeout(_initialQueryTimeout);
+      if (!mounted || requestId != _washRequestId) return;
+      if (services.length >= 1000) return; // An incomplete page cannot prove a minimum.
+      final grouped = <String, List<Map<String, dynamic>>>{};
+      for (final service in services) {
+        final id = service['wash_id']?.toString();
+        if (id != null) grouped.putIfAbsent(id, () => []).add(service);
+      }
+      final prices = <String, double>{};
+      for (final entry in grouped.entries) {
+        final price = lowestWashServicePrice(entry.value);
+        if (price != null) prices[entry.key] = price;
+      }
+      setState(() => _visibleWashPrices = prices);
+    } catch (_) {
+      // Optional previews must not delay or hide the marketplace.
+    }
+  }
+
   Future<void> _remember(Iterable<Map<String,dynamic>> tickets) async {
     final ids=tickets.map((t)=>t['wash_id']?.toString()).whereType<String>().where((id)=>!_shops.containsKey(id)).toSet().toList();
     if(ids.isEmpty) return;
@@ -164,6 +211,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       setState(() {
         if (requestId == _washRequestId) {
           _washes = washPage.rows;
+          _visibleWashPrices = {};
           _washPage = 0;
           _hasMoreWashes = washPage.hasMore;
           _loadingWashes = false;
@@ -181,6 +229,12 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             .toSet();
         _loading = false;
       });
+      if (requestId == _washRequestId) {
+        unawaited(_loadVisibleWashPrices([
+          ...washPage.rows,
+          if (_sharedWash != null) _sharedWash!,
+        ], requestId));
+      }
       unawaited(_remember([..._tickets,..._historyPage.rows]));
     } catch (error) {
       if (mounted && ticketsEpoch == _ticketsEpoch) {
@@ -296,10 +350,15 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       if (!mounted || requestId != _washRequestId) return;
       setState(() {
         _washes = result.rows;
+        _visibleWashPrices = {};
         _washPage = page;
         _hasMoreWashes = result.hasMore;
         _loadingWashes = false;
       });
+      unawaited(_loadVisibleWashPrices([
+        ...result.rows,
+        if (_sharedWash != null) _sharedWash!,
+      ], requestId));
     } catch (error) {
       if (mounted && requestId == _washRequestId) {
         setState(() => _loadingWashes = false);
@@ -1074,6 +1133,17 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                 ),
               ],
             ),
+            if (_visibleWashPrices[id] != null)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    context.l10n.text('wash_from_price').replaceAll('{price}', money(_visibleWashPrices[id])),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ),
             if(wash['working_hours']?.toString().trim().isNotEmpty==true)
               Text("${context.l10n.text('hours')} · ${wash['working_hours']}"),
             if (wash['loyalty_offer']?.toString().isNotEmpty == true)
@@ -1476,11 +1546,17 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
   void _showBookingStep(int step) {
     if (_saving || (step == 1 && !_canAdvance)) return;
     fw.FocusScope.of(context).unfocus();
-    setState(() => _bookingStep = step);
+    setState(() {
+      _bookingStep = step;
+      if (step == 0) {
+        ++_slotLookupGeneration;
+        _findingNextSlot = false;
+      }
+    });
   }
 
   bool get _canSubmit =>
-      !_saving &&
+      !_saving && !_findingNextSlot &&
       _plate.text.trim().isNotEmpty &&
       _size != null && _services.isNotEmpty &&
       _customerName.text.trim().isNotEmpty &&
@@ -1545,6 +1621,50 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
     _pickupAddress.dispose();
     _notes.dispose();
     super.dispose();
+  }
+
+  bool _findingNextSlot = false;
+  int _slotLookupGeneration = 0;
+
+  Future<void> _pickNextAvailable() async {
+    if (_findingNextSlot || widget.client == null || widget.wash['slot_minutes'] == null) return;
+    final generation = ++_slotLookupGeneration;
+    setState(() => _findingNextSlot = true);
+    try {
+      final now = DateTime.now();
+      // Turkey's time zone is UTC+3 all year; query the wash's calendar, not
+      // the visitor device's local date when roaming.
+      final turkey = DateTime.now().toUtc().add(const Duration(hours: 3));
+      for (var day = 0; day < 7; day++) {
+        final date = DateTime.utc(turkey.year, turkey.month, turkey.day + day);
+        final times = await widget.client!.rpc('available_visit_times', params: {
+          'p_wash': widget.wash['id'].toString(),
+          'p_day': date.toIso8601String().substring(0, 10),
+        }).timeout(_initialQueryTimeout);
+        if (!mounted || _bookingStep != 1 || generation != _slotLookupGeneration) return;
+        if (times is! List) break;
+        final slots = times.map(dateTime).whereType<DateTime>()
+            .where((time) => time.isAfter(now)).toList()..sort();
+        if (slots.isNotEmpty) {
+          setState(() {
+            _scheduled = slots.first;
+            _pickupEndTime = null;
+          });
+          return;
+        }
+      }
+      if (mounted && _bookingStep == 1 && generation == _slotLookupGeneration) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.text('slot_taken'))),
+        );
+      }
+    } catch (_) {
+      if (mounted && generation == _slotLookupGeneration) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.text('sub_action_failed'))),
+      );
+    } finally {
+      if (mounted && generation == _slotLookupGeneration) setState(() => _findingNextSlot = false);
+    }
   }
 
   Future<void> _pickDateTime() async {
@@ -1652,7 +1772,7 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
     appBar: AppBar(
       automaticallyImplyLeading: !_saving && _bookingStep == 0,
       leading: !_saving && _bookingStep == 1
-          ? fm.BackButton(onPressed: () => _showBookingStep(0))
+          ? IconButton(tooltip: MaterialLocalizations.of(context).backButtonTooltip, icon: const Icon(Icons.arrow_back), onPressed: () => _showBookingStep(0))
           : null,
       title: Text(context.l10n.text('book_at').replaceAll('{wash}',
           widget.wash['name']?.toString() ?? context.l10n.text('wash'))),
@@ -1788,11 +1908,20 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
             Text(context.l10n.text('pending_visit')),
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: _pickDateTime,
+            onPressed: _findingNextSlot ? null : _pickDateTime,
             icon: const Icon(Icons.schedule),
             label: Text(_scheduled == null
                 ? context.l10n.text('choose_appointment_time') : shortDate(_scheduled)),
           ),
+          if (widget.client != null && widget.wash['slot_minutes'] != null)
+            TextButton.icon(
+              key: const ValueKey('booking-next-available'),
+              onPressed: _findingNextSlot || _saving ? null : _pickNextAvailable,
+              icon: _findingNextSlot
+                  ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.bolt_outlined),
+              label: Text(context.l10n.text('booking_next_available')),
+            ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(context.l10n.text('request_pickup')),

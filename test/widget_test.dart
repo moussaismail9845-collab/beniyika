@@ -7,7 +7,7 @@ import 'package:beniyika/dashboard_common.dart';
 import 'package:beniyika/main.dart';
 import 'package:beniyika/oto_theme.dart';
 import 'package:beniyika/workflow_widgets.dart';
-import 'package:beniyika/customer_dashboard.dart' show BookAppointmentPage;
+import 'package:beniyika/customer_dashboard.dart' show BookAppointmentPage, lowestWashServicePrice;
 import 'package:material_ui/material_ui.dart' as flutter;
 import 'package:beniyika/owner_dashboard.dart'
     show CashReportSummary, WashNameBanner;
@@ -233,6 +233,15 @@ void main() {
       expect(tester.widget<flutter.CheckboxListTile>(find.byType(flutter.CheckboxListTile).first).value, isTrue);
       expect(tester.takeException(),isNull);
     }
+  });
+
+  test('marketplace minimum uses current discounted tariffs and does not invent a price', () {
+    expect(lowestWashServicePrice([
+      {'price': 100, 'price_sedan': 100, 'price_suv': 150, 'discount_percent': 20},
+      {'price': 90, 'price_pickup': 110},
+    ]), 80);
+    expect(lowestWashServicePrice([{'price': 90, 'price_sedan': 0}]), 0);
+    expect(lowestWashServicePrice([{'price': null}]), isNull);
   });
 
   test('vehicle size selects correct class price and retains zero and fallback', () {
