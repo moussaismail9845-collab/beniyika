@@ -29,7 +29,7 @@ REVOKE ALL ON FUNCTION public.apply_service_discount_to_ticket() FROM PUBLIC,ano
 CREATE FUNCTION beniyika_private.final_ticket_total() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE owns boolean; team boolean; permitted boolean; n text; names text[];
- base numeric; rate numeric; subtotal numeric:=0; max_fee numeric:=0; fee numeric;
+ base numeric; rate numeric; subtotal numeric:=0; catalogue numeric:=0; max_fee numeric:=0; fee numeric;
 BEGIN
  IF auth.uid() IS NULL THEN RETURN NEW; END IF;
  SELECT w.owner_id=auth.uid(), w.owner_id=auth.uid() OR public.is_wash_staff(w.id),
@@ -67,13 +67,15 @@ BEGIN
    INTO STRICT base,rate,fee FROM public.wash_services s WHERE s.wash_id=NEW.wash_id AND s.name=n;
    IF base IS NULL OR base NOT BETWEEN 0 AND 9999999999.99 OR rate NOT BETWEEN 0 AND 100
      OR fee NOT BETWEEN 0 AND 9999999999.99 THEN RAISE EXCEPTION 'Invalid tariff'; END IF;
+   catalogue:=catalogue+round(base,2);
    subtotal:=subtotal+round(round(base,2)*(100-round(rate,2))/100,2);
    IF NEW.pickup_address IS NOT NULL THEN max_fee:=greatest(max_fee,round(fee,2)); END IF;
  END LOOP;
  IF team AND NEW.price IS DISTINCT FROM subtotal THEN
    RAISE EXCEPTION 'Price edit denied' USING ERRCODE='42501';
  END IF;
- NEW.discount_percent:=CASE WHEN cardinality(names)=1 THEN rate ELSE 0 END;
+ NEW.discount_percent:=CASE WHEN cardinality(names)=1 THEN rate
+   ELSE coalesce(round((catalogue-subtotal)*100/nullif(catalogue,0),2),0) END;
  NEW.service_price:=subtotal; NEW.pickup_fee:=max_fee; NEW.price:=subtotal+max_fee;
  RETURN NEW;
 END $$;
