@@ -200,9 +200,11 @@ class _Fixture {
     requests.add('${request.method} $path?${request.url.query}');
     if(path=='/auth/v1/token' && request.method=='POST') return _response(request,_session());
     if(path=='/rest/v1/rpc/get_owner_wash_dashboard') return _response(request,[wash]);
-    if(path=='/rest/v1/rpc/vehicle_directory') return _response(request,[
-      {'plate_number':'27 OLD 444','customer_name':'Fixture returning customer','customer_phone':'05321234567','total_debt':0},
-    ]);
+    if(path=='/rest/v1/rpc/vehicle_directory') {
+      return _response(request,[
+        {'plate_number':'27 OLD 444','customer_name':'Fixture returning customer','customer_phone':'05321234567','total_debt':0},
+      ]);
+    }
     if(path=='/rest/v1/rpc/get_owner_subscription') return _response(request,{'config':null,'quote':null,'status':'active','plan':'monthly'});
 
     if(path=='/rest/v1/rpc/advance_ticket_status') {
