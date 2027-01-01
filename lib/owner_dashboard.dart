@@ -1513,7 +1513,7 @@ class _TicketCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(ticket['plate_number']?.toString() ?? '—', maxLines: 1, overflow: TextOverflow.ellipsis,
+                  Text(ticket['plate_number']?.toString() ?? '—', textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 16, height: 1.15, color: Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.w900)),
                   Text(ticket['car_info']?.toString().trim().isNotEmpty == true ? ticket['car_info'].toString() : '—',
                     maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -2440,6 +2440,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                     TextFormField(
                       key: const ValueKey('owner_walkin_plate'),
                       controller: _plate,
+                      textDirection: TextDirection.ltr,
                       focusNode: _plateFocus, autofocus: true,
                       textCapitalization: TextCapitalization.characters,
                       decoration: InputDecoration(
@@ -2482,7 +2483,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                                 '{debt}',
                                 _returningVehicle!['total_debt'] == null ? '—' : money(_returningVehicle!['total_debt']),
                               ),
-                          style: TextStyle(color: dashboardBlue),
+                          style: TextStyle(color: Theme.of(context).colorScheme.secondary),
                         ),
                       ),
                     const SizedBox(height: 12),
@@ -2540,10 +2541,11 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                           value == null ? context.l10n.text('required') : null,
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
+                    LayoutBuilder(builder: (context, bounds) {
+                      final stacked = bounds.maxWidth < 380 || MediaQuery.textScalerOf(context).scale(14) > 17;
+                      final width = stacked ? bounds.maxWidth : (bounds.maxWidth - 10) / 2;
+                      return Wrap(spacing: 10, runSpacing: 10, children: [
+                        SizedBox(width: width,
                           child: widget.offlineQueue != null &&
                               (_services.isEmpty ||
                                (_serviceName.text.isNotEmpty &&
@@ -2588,8 +2590,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                             }),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
+                        SizedBox(width: width,
                           child: TextFormField(
                             key: const ValueKey('owner_walkin_price'),
                             controller: _price,
@@ -2612,15 +2613,16 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                             },
                           ),
                         ),
-                      ],
-                    ),
+                      ]);
+                    }),
                     const SizedBox(height: 12),
                     LayoutBuilder(builder: (context, constraints) {
                       final name = TextFormField(key: const ValueKey('owner_walkin_customer_name'), controller: _customerName,
-                        decoration: InputDecoration(labelText: context.l10n.text('customer_name_short_optional')));
+                        decoration: InputDecoration(labelText: context.l10n.text('customer')));
                       final phone = TextFormField(key: const ValueKey('owner_walkin_customer_phone'), controller: _customerPhone,
+                        textDirection: TextDirection.ltr,
                         keyboardType: TextInputType.phone,
-                        decoration: InputDecoration(labelText: context.l10n.text('customer_phone_short_optional')));
+                        decoration: InputDecoration(labelText: context.l10n.text('phone')));
                       final narrow = !constraints.maxWidth.isFinite || constraints.maxWidth < 260 || MediaQuery.textScalerOf(context).scale(14) > 21;
                       return narrow
                           ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [name, const SizedBox(height: 8), phone])

@@ -67,6 +67,7 @@ ThemeData buildOtoWashTheme(String fontFamily,{bool light=false}) {
       onError: dashboardNavy,
     ),
     scaffoldBackgroundColor: toneSand,
+    fontFamilyFallback: const ['Montserrat', 'Cairo'],
     fontFamily: fontFamily,
     materialTapTargetSize: MaterialTapTargetSize.padded,
     visualDensity: VisualDensity.standard,

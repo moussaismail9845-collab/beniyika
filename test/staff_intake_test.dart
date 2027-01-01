@@ -95,6 +95,10 @@ void main() {
         await tester.pumpAndSettle();
         final plate = find.byKey(const ui.ValueKey('owner_walkin_plate'));
         final price = find.byKey(const ui.ValueKey('owner_walkin_price'));
+        final field = tester.widget<ui.TextField>(
+          find.descendant(of: plate, matching: find.byType(ui.TextField)),
+        );
+        expect(field.textDirection, ui.TextDirection.ltr);
         await tester.enterText(plate, '34');
         await tester.pump(const Duration(milliseconds: 210));
         await tester.pumpAndSettle();
