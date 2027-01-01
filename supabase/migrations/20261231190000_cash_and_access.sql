@@ -55,11 +55,11 @@ BEGIN
   SELECT count(*) FILTER(WHERE sold) AS cars,
     coalesce(sum(price) FILTER(WHERE paid AND payment_method='cash'),0) AS cash,
     coalesce(sum(price) FILTER(WHERE paid AND payment_method='card'),0) AS card,
-    coalesce(sum(price) FILTER(WHERE sold AND (payment_method='debt' OR debt_collected_at>=b)),0) AS debt
+    coalesce(sum(price) FILTER(WHERE sold AND ((payment_method='debt' AND payment_status IS DISTINCT FROM 'paid') OR debt_collected_at>=b)),0) AS debt
     INTO totals FROM (
-     SELECT price,payment_method,debt_collected_at,
+     SELECT price,payment_method,payment_status,debt_collected_at,
       coalesce(completed_at,created_at)>=a AND coalesce(completed_at,created_at)<b AS sold,
-      coalesce(debt_collected_at,completed_at,created_at)>=a AND coalesce(debt_collected_at,completed_at,created_at)<b AS paid
+      payment_status IS DISTINCT FROM 'unpaid' AND coalesce(debt_collected_at,completed_at,created_at)>=a AND coalesce(debt_collected_at,completed_at,created_at)<b AS paid
      FROM public.wash_tickets WHERE wash_id=w AND status='delivered'
     ) t;
   SELECT coalesce(sum(amount),0) INTO spent FROM public.expenses WHERE wash_id=w AND created_at>=a AND created_at<b;

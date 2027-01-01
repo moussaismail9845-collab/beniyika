@@ -8,6 +8,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_localizations.dart';
 import 'customer_directory.dart';
+import 'plate_reader.dart';
+import 'owner_excel.dart';
 import 'subscription_payments.dart';
 import 'pwa_install.dart';
 import 'dashboard_common.dart';
@@ -246,7 +248,29 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
 
   Widget? _subscriptionSettings(Map<String, dynamic> wash) =>
       !widget.isStaff && _tab == 3
-          ? SubscriptionStatusTile(client:widget.client, washId:wash['id'].toString(), onOpen:()=>_openSubscription(wash))
+          ? Column(mainAxisSize: MainAxisSize.min, children: [
+              SubscriptionStatusTile(client:widget.client, washId:wash['id'].toString(), onOpen:()=>_openSubscription(wash)),
+              ListTile(
+                leading: const Icon(Icons.link),
+                title: Text(context.l10n.text('copy_booking')),
+                onTap: () async {
+                  final link = washBookingLink(Uri.base, wash['id'].toString());
+                  try {
+                    await Clipboard.setData(ClipboardData(text: link.toString()));
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(link.toString())));
+                    }
+                  } catch (_) {
+                    if (mounted) {
+                      await showDialog<void>(context:context,builder:(c)=>AlertDialog(
+                      title:Text(c.l10n.text('copy_booking')),content:SelectableText(link.toString()),
+                      actions:[TextButton(onPressed:()=>Navigator.pop(c),child:Text(c.l10n.text('cancel')))]));
+                    }
+                  }
+                },
+              ),
+            ])
           : null;
 
   Stream<List<Map<String, dynamic>>> _createTicketsStream(String washId) =>
@@ -681,6 +705,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             client: widget.client,
             wash: wash,
             offlineQueue: _offlineQueue,
+            canEditPrice: !widget.isStaff || (wash['staff_perms'] is Map &&
+                wash['staff_perms']['can_discount'] == true),
             onCreated: () {
               if (mounted) setState(() {});
             },
@@ -1215,12 +1241,13 @@ class _ActiveBoardState extends State<ActiveBoard> {
       if (changed && sheet.mounted) Navigator.pop(sheet);
     }
     Map<String, dynamic>? vehicle;
+    DateTime? estimate;
     try {
-      vehicle = await client.from('vehicles')
-          .select('loyalty_points,total_debt')
-          .eq('wash_id', wash['id'])
-          .eq('plate_number', ticket['plate_number'] ?? '')
-          .maybeSingle().timeout(_initialRequestTimeout);
+      final lookup = await client.rpc('lookup_vehicle', params: {
+        'p_wash_id': wash['id'], 'p_plate': ticket['plate_number'],
+      }).timeout(_initialRequestTimeout);
+      vehicle = lookup['vehicle'] as Map<String, dynamic>?;
+      if (status == 'washing') estimate = dateTime(lookup['estimated_ready_at']);
     } catch (_) {
       // Vehicle loyalty data is optional; stage handling must still be available.
     }
@@ -1286,12 +1313,13 @@ class _ActiveBoardState extends State<ActiveBoard> {
                 ),
               _detail(context.l10n.text('notes'), ticket['notes']),
               _detail(context.l10n.text('inquiry'), ticket['customer_inquiry']),
+              if (estimate != null && estimate.isAfter(DateTime.now()))
+                _detail(context.l10n.text('estimated_ready'), shortDate(estimate)),
               TicketStageTimeline(ticket: ticket),
               if (vehicle != null)
                 _detail(
                   context.l10n.text('loyalty_debt'),
-                  '$points points · '
-                  '${money(vehicle['total_debt'])}',
+                  '$points · ${vehicle['total_debt'] == null ? '—' : money(vehicle['total_debt'])}',
                 ),
               const SizedBox(height: 18),
               if (trackingUri != null)
@@ -1784,12 +1812,10 @@ class _AppointmentsTab extends StatelessWidget {
     if (sendWhatsApp && phone == null) return;
     Map<String, dynamic>? vehicle;
     try {
-      vehicle = await client
-          .from('vehicles')
-          .select('loyalty_points')
-          .eq('wash_id', wash['id'])
-          .eq('plate_number', ticket['plate_number'] ?? '')
-          .maybeSingle();
+      final lookup = await client.rpc('lookup_vehicle', params: {
+        'p_wash_id': wash['id'], 'p_plate': ticket['plate_number'],
+      }).timeout(_initialRequestTimeout);
+      vehicle = lookup['vehicle'] as Map<String, dynamic>?;
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1995,12 +2021,14 @@ class AddVehicleSheet extends StatefulWidget {
     required this.wash,
     required this.onCreated,
     this.offlineQueue,
+    this.canEditPrice = true,
   });
 
   final SupabaseClient client;
   final Map<String, dynamic> wash;
   final VoidCallback onCreated;
   final OwnerOfflineQueue? offlineQueue;
+  final bool canEditPrice;
 
   @override
   State<AddVehicleSheet> createState() => _AddVehicleSheetState();
@@ -2021,6 +2049,57 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
   final _requestId = newClientRequestId();
   final Map<TextEditingController, String> _autoValues = {};
   bool _suggestedSize = false;
+  bool _scanning = false, _fromHistory = false;
+  List<String> _plates = const [];
+
+  Future<void> _scanPlate() async {
+    _lookupDebounce?.cancel();
+    final generation = ++_lookupGeneration;
+    setState(() => _scanning = true);
+    try {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.camera, maxWidth: 1800, maxHeight: 1800,
+      );
+      if (file == null || !mounted || _saving || generation != _lookupGeneration) return;
+      final plate = cameraPlateCandidate(await readPlateBytes(await file.readAsBytes()));
+      if (!mounted || _saving || generation != _lookupGeneration) return;
+      if (plate != null) _choosePlate(plate);
+      _plateFocus.requestFocus();
+      _showPlateHint();
+    } catch (_) {
+      if (mounted && !_saving) _showPlateHint();
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
+  }
+
+  void _showPlateHint() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(context.l10n.text('check_plate')), duration: const Duration(seconds: 2)),
+    );
+  }
+
+  void _choosePlate(String plate) {
+    _plate.value = TextEditingValue(text: plate, selection: TextSelection.collapsed(offset: plate.length));
+    _plateChanged(plate);
+    _lookupPlate(plate);
+  }
+
+  void _restoreService() {
+    final vehicle = _returningVehicle;
+    if (vehicle == null || _duplicate || _serviceName.text.isNotEmpty || _price.text.isNotEmpty) return;
+    final service = vehicle['last_service'];
+    if (service is! String || _services.where((row) => row['name'] == service).length != 1) return;
+    if (_carSize == null && ['sedan','suv','pickup'].contains(vehicle['last_size'])) {
+      _carSize = vehicle['last_size'] as String;
+      _suggestedSize = true;
+    }
+    _selectService(service);
+    _autoValues[_serviceName] = service;
+    _autoValues[_price] = _price.text;
+    _fromHistory = true;
+  }
+
   List<Map<String, dynamic>> _services = [];
   String? _carSize;
   bool _loading = true;
@@ -2059,7 +2138,13 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
           .timeout(_initialRequestTimeout);
       if (!mounted) return;
       setState(() {
-        _services = services.cast<Map<String, dynamic>>();
+        final names = <String>{};
+        final ambiguous = <String>{};
+        for (final row in services) {
+          if (!names.add(row['name'].toString())) ambiguous.add(row['name'].toString());
+        }
+        _services = services.where((row) => !ambiguous.contains(row['name'])).toList();
+        _restoreService();
         _loading = false;
       });
     } catch (error) {
@@ -2086,6 +2171,8 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
       _lookupFailed = false;
       _duplicate = false;
       _returningVehicle = null;
+      _fromHistory = false;
+      _plates = const [];
       for (final entry in _autoValues.entries) {
         if (entry.key.text == entry.value) entry.key.clear();
       }
@@ -2095,8 +2182,8 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
         _suggestedSize = false;
       }
     });
-    if (upper.trim().length >= 4) {
-      _lookupDebounce = Timer(const Duration(milliseconds: 650),
+    if (plateKey(upper).length >= 2) {
+      _lookupDebounce = Timer(const Duration(milliseconds: 180),
           () => _lookupPlate(upper));
     }
   }
@@ -2141,6 +2228,10 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
         _lookupFailed = false;
         _duplicate = lookup['active']==true;
         _returningVehicle = vehicle;
+        _plates = vehicle == null && !_duplicate
+            ? (lookup['suggestions'] as List? ?? const []).whereType<String>().take(4).toList()
+            : const [];
+        _restoreService();
         if (vehicle != null) {
           final brand = vehicle['car_brand']?.toString().trim() ?? '';
           final model = vehicle['car_model']?.toString().trim() ?? '';
@@ -2159,7 +2250,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
           }
         }
       });
-      _suggestSize(_brandModel.text);
+      if (_carSize == null && _brandModel.text.isNotEmpty) _suggestSize(_brandModel.text);
     } catch (_) {
       if (mounted && request==_lookupGeneration) setState(() => _lookupFailed=true);
     }
@@ -2171,6 +2262,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
     final service = _services.where((row) => row['name'] == name).firstOrNull;
     if (service != null) {
       _price.text = servicePriceForVehicleSize(service, _carSize).toStringAsFixed(2);
+      if (_fromHistory) _autoValues[_price] = _price.text;
     }
   }
 
@@ -2235,7 +2327,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
     _lookupDebounce?.cancel();
     setState(() => _saving = true);
     try {
-      final plate = _returningVehicle?['plate_number']?.toString() ?? _plate.text.trim().toUpperCase();
+      final plate = _returningVehicle?['plate_number']?.toString() ?? plateKey(_plate.text);
       final payload = <String, dynamic>{
         'client_request_id': _requestId,
         'wash_id': widget.wash['id'],
@@ -2351,6 +2443,10 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                       focusNode: _plateFocus, autofocus: true,
                       textCapitalization: TextCapitalization.characters,
                       decoration: InputDecoration(
+                        suffixIcon: !cameraPlateSupported ? null : _scanning
+                            ? const Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2))
+                            : IconButton(tooltip: context.l10n.text('scan_plate'),
+                                icon: const Icon(Icons.camera_alt_outlined), onPressed: _scanPlate),
                         labelText: '${context.l10n.text('plate_number')} *',
                         errorText: _duplicate
                             ? context.l10n.text('plate_already_active')
@@ -2359,8 +2455,18 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                       onChanged: _plateChanged,
                       onFieldSubmitted: _lookupPlate,
                       textInputAction: TextInputAction.next,
-                      validator: (value) => _required(context, value),
+                      validator: (value) => _required(context, plateKey(value ?? '')),
                     ),
+                    if (_plates.isNotEmpty)
+                      SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
+                        for (final plate in _plates)
+                          Padding(padding: const EdgeInsetsDirectional.only(end: 6),
+                            child: ActionChip(label: Text(plate, textDirection: TextDirection.ltr),
+                              onPressed: () => _choosePlate(plate))),
+                      ])),
+                    if (_fromHistory)
+                      Text("${context.l10n.text('last_service')} · ${_serviceName.text} · ${money(parseServiceAmount(_price.text))}",
+                        style: Theme.of(context).textTheme.bodyMedium),
                     if (_lookupFailed) TextButton.icon(onPressed:()=>_lookupPlate(_plate.text),icon:const Icon(Icons.refresh),label:Text(context.l10n.text('plate_retry'))),
                     if (_returningVehicle != null)
                       Padding(
@@ -2374,12 +2480,29 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                               )
                               .replaceAll(
                                 '{debt}',
-                                money(_returningVehicle!['total_debt']),
+                                _returningVehicle!['total_debt'] == null ? '—' : money(_returningVehicle!['total_debt']),
                               ),
                           style: TextStyle(color: dashboardBlue),
                         ),
                       ),
                     const SizedBox(height: 12),
+                    if (_services.length == 1 && _serviceName.text.isEmpty &&
+                        _price.text.isEmpty && _carSize == null && !_duplicate)
+                      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(_services.single['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+                        Wrap(spacing: 6, children: [
+                          for (final size in ['sedan','suv','pickup'])
+                            ActionChip(
+                              key: ValueKey('intake-quick-$size'),
+                              label: Text('${context.l10n.text(size)} · ${money(servicePriceForVehicleSize(_services.single, size))}'),
+                              onPressed: () => setState(() {
+                                _carSize = size;
+                                _suggestedSize = false;
+                                _selectService(_services.single['name'].toString());
+                              }),
+                            ),
+                        ]),
+                      ]),
                     VehicleIdentityField(controller: _brandModel, onSelected: _suggestSize),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
@@ -2435,6 +2558,7 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                                 )
                               : DropdownButtonFormField<String>(
                       isExpanded: true,
+                            key: ValueKey('package-${_serviceName.text}'),
                             initialValue:
                                 _services.any(
                                   (service) =>
@@ -2456,7 +2580,12 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                                   ),
                                 )
                                 .toList(),
-                            onChanged: _selectService,
+                            onChanged: (name) => setState(() {
+                              _fromHistory = false;
+                              _autoValues.remove(_serviceName);
+                              _autoValues.remove(_price);
+                              _selectService(name);
+                            }),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -2464,6 +2593,11 @@ class _AddVehicleSheetState extends State<AddVehicleSheet> {
                           child: TextFormField(
                             key: const ValueKey('owner_walkin_price'),
                             controller: _price,
+                            readOnly: !widget.canEditPrice,
+                            onChanged: (_) {
+                              setState(() => _fromHistory = false);
+                              _autoValues.remove(_price);
+                            },
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
@@ -3363,7 +3497,7 @@ class CashReportSummary {
   final double expenses;
   final int carsCount;
 
-  double get net => collected - expenses;
+  double get net => ((collected * 100).round() - (expenses * 100).round()) / 100;
 
   factory CashReportSummary.fromRows({
     required List<Map<String, dynamic>> tickets,
@@ -3376,34 +3510,34 @@ class CashReportSummary {
       return date != null && !date.isBefore(start) && date.isBefore(end);
     }
 
-    var sales = 0.0, cash = 0.0, card = 0.0, unpaidDebt = 0.0;
+    var sales = 0, cash = 0, card = 0, unpaidDebt = 0;
     var carsCount = 0;
     for (final ticket in tickets) {
-      final price = asDouble(ticket['price']);
+      final price = (asDouble(ticket['price']) * 100).round();
       final completed = ticket['completed_at'] ?? ticket['created_at'];
       final settlement = dateTime(ticket['debt_collected_at']);
       if (inRange(completed)) {
         if (ticket['payment_method'] != 'free_loyalty') sales += price;
         carsCount++;
-        if (ticket['payment_method'] == 'debt' || (settlement != null && !settlement.isBefore(end))) {
+        if ((ticket['payment_method'] == 'debt' && ticket['payment_status'] != 'paid') || (settlement != null && !settlement.isBefore(end))) {
           unpaidDebt += price;
         }
       }
-      if (!inRange(settlement ?? completed)) continue;
+      if (!inRange(settlement ?? completed) || ticket['payment_status'] == 'unpaid') continue;
       if (ticket['payment_method'] == 'cash') cash += price;
       if (ticket['payment_method'] == 'card') card += price;
     }
 
     final totalExpenses = expenses
         .where((row) => inRange(row['created_at']))
-        .fold(0.0, (sum, row) => sum + asDouble(row['amount']));
+        .fold(0, (sum, row) => sum + (asDouble(row['amount'])*100).round());
     return CashReportSummary(
-      sales: sales,
-      cash: cash,
-      card: card,
-      collected: cash + card,
-      unpaidDebt: unpaidDebt,
-      expenses: totalExpenses,
+      sales: sales / 100,
+      cash: cash / 100,
+      card: card / 100,
+      collected: (cash + card) / 100,
+      unpaidDebt: unpaidDebt / 100,
+      expenses: totalExpenses / 100,
       carsCount: carsCount,
     );
   }
@@ -3423,6 +3557,45 @@ class CashReportsTab extends StatefulWidget {
 
 class _CashReportsTabState extends State<CashReportsTab> {
   int _tab = 0;
+  bool _exporting = false;
+  Future<void> _export() async {
+    final client = widget.client;
+    final account = client.auth.currentUser?.id;
+    final washId = widget.wash['id'];
+    bool current() => mounted && widget.canManageCash && widget.visible &&
+        widget.wash['id'] == washId && widget.wash['owner_id'] == account &&
+        client.auth.currentUser?.id == account;
+    if (account == null || !current() || _exporting) return;
+    final l10n = context.l10n;
+    final confirm = await showDialog<bool>(context:context,builder:(dialog)=>AlertDialog(
+      scrollable:true, title:const Text('Excel'), content:Text(l10n.text('excel_private')),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(dialog), child:Text(l10n.text('cancel'))),
+        FilledButton.icon(onPressed:()=>Navigator.pop(dialog,true),icon:const Icon(Icons.download),label:const Text('Excel')),
+      ],
+    ));
+    if (confirm != true || !current()) return;
+    setState(()=>_exporting=true);
+    try {
+      final vehicles=await fetchAllPages((start,end) async {
+        if (!current()) throw StateError('Account changed');
+        return await client.from('vehicles')
+          .select('plate_number,customer_name,customer_phone,car_brand,car_model,total_debt')
+          .eq('wash_id',washId).order('id').range(start,end).timeout(_initialRequestTimeout);
+      });
+      if (!current()) return;
+      final tickets = await _loadTickets();
+      if (!current()) return;
+      final costs = await _loadExpenses();
+      if (current()) downloadExcel(ownerWorkbook(l10n,vehicles,tickets,costs));
+    } catch (_) {
+      if (mounted && current()) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(l10n.text('sub_action_failed'))));
+      }
+    } finally {
+      if (mounted) setState(()=>_exporting=false);
+    }
+  }
   bool _isClosing = false;
   bool? _closingDayColumnAvailable;
   late Future<List<Map<String, dynamic>>> _tickets = _loadTickets();
@@ -3465,14 +3638,14 @@ class _CashReportsTabState extends State<CashReportsTab> {
   @override
   void didUpdateWidget(covariant CashReportsTab oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if ((!oldWidget.visible && widget.visible) || oldWidget.wash['id'] != widget.wash['id']) {
+    if (widget.visible && (!oldWidget.visible || oldWidget.wash['id'] != widget.wash['id'] || oldWidget.canManageCash != widget.canManageCash)) {
       _tickets = _loadTickets();
       _expenses = _loadExpenses();
     }
   }
 
   @override
-  Widget build(BuildContext context) => Column(children: [
+  Widget build(BuildContext context) => !widget.visible ? const SizedBox.shrink() : Column(children: [
     Material(color: Theme.of(context).colorScheme.surface, child: Row(children: [
       _cashTab(context.l10n.text('cash_overview'), Icons.dashboard_outlined, 0),
       if (widget.canManageCash) _cashTab(context.l10n.text('expenses'), Icons.receipt_long_outlined, 1),
@@ -3557,6 +3730,11 @@ class _CashReportsTabState extends State<CashReportsTab> {
       start: todayStart,
       end: todayEnd,
     );
+    final weekStart = todayStart.subtract(Duration(days: todayStart.add(_turkeyOffset).weekday - 1));
+    final week = CashReportSummary.fromRows(
+      tickets: rows, expenses: expenses, start: weekStart,
+      end: weekStart.add(const Duration(days: 7)),
+    );
     final month = CashReportSummary.fromRows(
       tickets: rows,
       expenses: expenses,
@@ -3573,7 +3751,15 @@ class _CashReportsTabState extends State<CashReportsTab> {
             final end = dateTime(ticket['completed_at']);
             return end != null && !end.isBefore(todayStart) && end.isBefore(todayEnd);
           }).toList()),
+          _summaryCard(context, context.l10n.text('this_week'), week),
           _summaryCard(context, context.l10n.text('this_month'), month),
+          if (supportsExcel && widget.canManageCash)
+            OutlinedButton.icon(
+              onPressed: _exporting ? null : _export,
+              icon: _exporting ? const SizedBox.square(dimension:18, child:CircularProgressIndicator(strokeWidth:2))
+                  : const Icon(Icons.download),
+              label: const Text('Excel (.xlsx)'),
+            ),
           const SizedBox(height: 14),
           Text(context.l10n.text('washed_cars'), style: Theme.of(context).textTheme.titleMedium),
           for (final ticket in rows)
@@ -3646,7 +3832,7 @@ class _CashReportsTabState extends State<CashReportsTab> {
         return const Center(child: CircularProgressIndicator());
       }
       final debts = snapshot.data!
-          .where((row) => row['payment_method'] == 'debt')
+          .where((row) => row['payment_method'] == 'debt' && row['payment_status'] != 'paid')
           .toList();
       return ListView(
         padding: const EdgeInsets.all(12),
@@ -3677,7 +3863,7 @@ class _CashReportsTabState extends State<CashReportsTab> {
                     if (action == 'whatsapp') _sendDebtReminder(ticket);
                   },
                   itemBuilder: (context) => [
-                    PopupMenuItem(
+                    if (widget.canManageCash) PopupMenuItem(
                       value: 'settle',
                       child: Text(context.l10n.text('settle_debt')),
                     ),

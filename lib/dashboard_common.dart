@@ -649,6 +649,19 @@ String? normalizedTrackingPhone(String raw) {
   return RegExp(r'^[1-9]\d{6,14}$').hasMatch(digits) ? digits : null;
 }
 
+Uri washBookingLink(Uri base, String washId) {
+  final root = base.scheme == 'https' && base.host.isNotEmpty
+      ? base.resolve('./')
+      : Uri.https('moussaismail9845-collab.github.io', '/beniyika/');
+  return root.replace(queryParameters: {'wash': washId});
+}
+
+String? linkedWashId(Uri uri) {
+  final id = uri.queryParameters['wash'] ?? '';
+  return RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',caseSensitive:false)
+      .hasMatch(id) ? id.toLowerCase() : null;
+}
+
 Uri? trackingWhatsAppUri(AppLocalizations l10n, Map<String, dynamic> ticket) {
   final digits = normalizedTrackingPhone(ticket['customer_phone']?.toString() ?? '');
   final token = ticket['track_token']?.toString().trim() ?? '';

@@ -96,6 +96,9 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   bool _locationAttempted = false;
   bool _locating = false;
   bool _booking = false;
+  final _sharedId = linkedWashId(Uri.base);
+  Map<String, dynamic>? _sharedWash;
+  bool _dismissedLink = false;
   bool _refreshingTickets = false, _stale=false;
   final _shops=<String,Map<String,dynamic>>{};
   Future<void> _remember(Iterable<Map<String,dynamic>> tickets) async {
@@ -151,6 +154,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             .select()
             .eq('customer_id', widget.user.id)
             .timeout(_initialQueryTimeout),
+        if (_sharedId != null)
+          widget.client.rpc('booking_by_link',params:{'p_wash':_sharedId}).timeout(_initialQueryTimeout),
       ]);
       if (!mounted || ticketsEpoch != _ticketsEpoch) return;
       final washPage = results[0] as _WashPage;
@@ -161,6 +166,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
           _hasMoreWashes = washPage.hasMore;
           _loadingWashes = false;
         }
+        if (_sharedId != null) _sharedWash = results[4] as Map<String,dynamic>?;
         _tickets = (results[1] as List).cast<Map<String, dynamic>>();
         _historyPage = results[2] as CustomerTicketPage;
         _historyPageIndex = 0;
@@ -848,7 +854,16 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                 style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 14),
               ),
             ),
-          for (final wash in _visibleWashes) _washCard(wash),
+          if (_sharedId != null && !_dismissedLink) ...[
+            Row(children: [
+              const Icon(Icons.link),const SizedBox(width:8),
+              Expanded(child: Text(_sharedWash == null ? context.l10n.text('booking_unavailable') : context.l10n.text('car_wash'))),
+              IconButton(onPressed:()=>setState(()=>_dismissedLink=true),icon:const Icon(Icons.close)),
+            ]),
+            if (_sharedWash != null) _washCard(_sharedWash!),
+          ],
+          for (final wash in _visibleWashes)
+            if (_dismissedLink || _sharedWash == null || wash['id'] != _sharedId) _washCard(wash),
           if (_washes.isNotEmpty || _washPage > 0)
             Row(
               mainAxisAlignment: MainAxisAlignment.center,

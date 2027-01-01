@@ -1,0 +1,7 @@
+Local OCR assets, loaded only when the camera action is used.
+Tesseract.js 6.0.1 and tesseract.js-core 6.1.2, Apache License 2.0
+https://github.com/naptha/tesseract.js
+https://github.com/naptha/tesseract.js-core
+English LSTM model, Apache License 2.0, https://github.com/tesseract-ocr/tessdata_best
+Distributed in @tesseract.js-data/eng 1.0.0 (4.0.0_best_int).
+No remote OCR provider or upload is used.
