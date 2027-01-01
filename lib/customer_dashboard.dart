@@ -232,7 +232,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       if (requestId == _washRequestId) {
         unawaited(_loadVisibleWashPrices([
           ...washPage.rows,
-          if (_sharedWash != null) _sharedWash!,
+          ?_sharedWash,
         ], requestId));
       }
       unawaited(_remember([..._tickets,..._historyPage.rows]));
@@ -357,7 +357,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
       });
       unawaited(_loadVisibleWashPrices([
         ...result.rows,
-        if (_sharedWash != null) _sharedWash!,
+        ?_sharedWash,
       ], requestId));
     } catch (error) {
       if (mounted && requestId == _washRequestId) {
@@ -1659,9 +1659,11 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
         );
       }
     } catch (_) {
-      if (mounted && generation == _slotLookupGeneration) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.text('sub_action_failed'))),
-      );
+      if (mounted && generation == _slotLookupGeneration) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.text('sub_action_failed'))),
+        );
+      }
     } finally {
       if (mounted && generation == _slotLookupGeneration) setState(() => _findingNextSlot = false);
     }

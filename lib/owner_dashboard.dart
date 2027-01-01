@@ -563,7 +563,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                           onRetry: () => _retryTickets(washId),
                           client: widget.client,
                         )
-                      : PanelMotion(index: activeTab, child: IndexedStack(
+                      : PanelMotion(index: tabs.indexOf(activeTab), child: IndexedStack(
                           index: activeTab,
                           children: [
                             ActiveBoard(
