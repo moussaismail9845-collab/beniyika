@@ -3,6 +3,7 @@ import 'dart:ui' show Size;
 import 'package:beniyika/app_localizations.dart';
 import 'package:beniyika/owner_dashboard.dart';
 import 'package:beniyika/oto_theme.dart';
+import 'package:beniyika/dashboard_common.dart' show ticketStatusColor;
 import 'package:beniyika/workflow_widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart' as fl;
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,11 @@ import 'package:material_ui/material_ui.dart' as ui;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('owner tabs follow the requested order without exposing staff-only restricted pages', () {
+    expect(ownerNavigationTabs(isStaff: false, allowCash: true), [0, 1, 3, 2]);
+    expect(ownerNavigationTabs(isStaff: true, allowCash: true), [0, 1, 2]);
+    expect(ownerNavigationTabs(isStaff: true, allowCash: false), [0, 1]);
+  });
   test('delivery phone accepts local Turkish and international formats', () {
     expect(deliveryWhatsAppNumber('0532 123 45 67'), '905321234567');
     expect(deliveryWhatsAppNumber('+90 532 123 45 67'), '905321234567');
@@ -63,7 +69,9 @@ void main() {
       bool selected(Finder f) => tester.widget<ui.ChoiceChip>(f).selected;
       final first = find.byKey(const ui.ValueKey('ticket-0'));
       Finder action() => find.descendant(of: first, matching: find.byType(ui.FilledButton));
+      ui.Color? actionColor() => tester.widget<ui.FilledButton>(action()).style?.backgroundColor?.resolve({});
       expect(selected(all), isTrue);
+      expect(actionColor(), ticketStatusColor('waiting'));
       expect(tester.getSize(first).height, lessThan(100));
       expect(find.byKey(const ui.ValueKey('ticket-3')).hitTestable(), findsOneWidget);
       await tester.tap(wait);
@@ -71,14 +79,17 @@ void main() {
       await tester.tap(action());
       await tester.pumpAndSettle();
       expect(selected(wait), isTrue);
+      expect(actionColor(), ticketStatusColor('waiting'));
       succeed = true;
       await tester.tap(action());
       await tester.pumpAndSettle();
       expect(selected(washing), isTrue);
+      expect(actionColor(), ticketStatusColor('washing'));
       expect(first, findsOneWidget);
       await tester.tap(action());
       await tester.pumpAndSettle();
       expect(selected(ready), isTrue);
+      expect(actionColor(), ticketStatusColor('ready'));
       expect(first, findsOneWidget);
       expect(tester.takeException(), isNull);
     }

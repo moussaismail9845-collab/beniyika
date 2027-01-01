@@ -56,6 +56,10 @@ bool isNewOwnerTicketEvent(
   return newBooking || newInquiry || newReview;
 }
 
+/// Page IDs keep permissions independent from the displayed navigation order.
+List<int> ownerNavigationTabs({required bool isStaff, required bool allowCash}) =>
+    [0, 1, if (!isStaff) 3, if (allowCash) 2];
+
 class OwnerDashboard extends StatefulWidget {
   const OwnerDashboard({
     super.key,
@@ -83,6 +87,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   List<Map<String, dynamic>>? _lastLiveTickets;
   bool _ticketStreamFailed = false;
   int _tab = 0;
+  bool _directoryOpened = false;
   List<Map<String, dynamic>>? _previousTickets;
   bool _hasPendingBookingAlert = false;
   final Set<String> _transitioning = {};
@@ -125,6 +130,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       _ticketsStreamWashId = null;
       _previousTickets = null;
       _tab = 0;
+      _directoryOpened = false;
       _washFuture = _loadWash();
     }
   }
@@ -247,7 +253,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   Widget? _subscriptionSettings(Map<String, dynamic> wash) =>
-      !widget.isStaff && _tab == 3
+      !widget.isStaff
           ? Column(mainAxisSize: MainAxisSize.min, children: [
               SubscriptionStatusTile(client:widget.client, washId:wash['id'].toString(), onOpen:()=>_openSubscription(wash)),
               ListTile(
@@ -360,9 +366,34 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     );
   }
 
+  Future<void> _showDashboardSettings(Map<String, dynamic> wash) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => FractionallySizedBox(
+        heightFactor: .78,
+        child: AccountSettingsPanel(
+          client: widget.client,
+          onBusinessSettings: () => _openSettings(wash),
+          businessExtra: _subscriptionSettings(wash),
+          onSignOut: () async {
+            Navigator.of(sheetContext).pop();
+            await widget.client.auth.signOut();
+          },
+        ),
+      ),
+    );
+  }
+
   Widget _buildDashboard(Map<String, dynamic> wash) {
     final trialEndsAt = subscriptionTrialEndsAt(wash['trial_ends_at']);
     final allowCash = !widget.isStaff || (wash['staff_perms'] is Map && wash['staff_perms']['can_view_cash']==true);
+    // Stable page IDs keep the cash and directory permissions independent of
+    // the visible destination order. Workers never gain access to the directory.
+    final tabs = ownerNavigationTabs(isStaff: widget.isStaff, allowCash: allowCash);
+    final activeTab = tabs.contains(_tab) ? _tab : tabs.first;
     final trialDaysLeft = subscriptionDaysRemaining(wash['trial_ends_at']);
     final trialExpired =
         wash['subscription_status'] == 'trial' &&
@@ -428,9 +459,18 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             )
             .length;
         final washName = wash['name']?.toString().trim() ?? '';
+        final rtl = Directionality.of(context) == TextDirection.rtl;
+        final settingsAction = IconButton(
+          key: const ValueKey('owner-header-settings'),
+          tooltip: context.l10n.text('settings'),
+          icon: const Icon(Icons.settings_outlined),
+          onPressed: () => _showDashboardSettings(wash),
+        );
         return Scaffold(
           appBar: AppBar(
             title: null,
+            automaticallyImplyLeading: false,
+            leading: rtl ? settingsAction : null,
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(54),
               child: SizedBox(
@@ -446,8 +486,6 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
               ),
             ),
             actions: [
-              if(!widget.isStaff) IconButton(tooltip:context.l10n.text('directory'),icon:const Icon(Icons.people_outline),
-                onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>CustomerDirectory(client:widget.client,washId:washId)))),
               IconButton(
                 tooltip: context.l10n.text('notifications'),
                 onPressed: () => _showNotifications(wash, tickets),
@@ -458,6 +496,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 ),
               ),
               const PwaInstallAction(),
+              if (!rtl) settingsAction,
             ],
           ),
           body: WashDoodleBackground(
@@ -519,15 +558,13 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   ),
                 Expanded(
                   child: snapshot.hasError && queue == null
-                      ? (_tab == 3
-                          ? AccountSettingsPanel(client: widget.client, onBusinessSettings: () => _openSettings(wash), businessExtra: _subscriptionSettings(wash))
-                          : _OwnerError(
-                            error: snapshot.error!,
-                            onRetry: () => _retryTickets(washId),
-                            client: widget.client,
-                          ))
-                      : PanelMotion(index: _tab, child: IndexedStack(
-                          index: !allowCash && _tab==2 ? 3 : _tab,
+                      ? _OwnerError(
+                          error: snapshot.error!,
+                          onRetry: () => _retryTickets(washId),
+                          client: widget.client,
+                        )
+                      : PanelMotion(index: activeTab, child: IndexedStack(
+                          index: activeTab,
                           children: [
                             ActiveBoard(
                               wash: wash,
@@ -542,13 +579,20 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                               client: widget.client,
                               onChangeStatus: _advance,
                             ),
-                            if (allowCash) CashReportsTab(client: widget.client, wash: wash, canManageCash: !widget.isStaff, visible: _tab == 2)
+                            if (allowCash) CashReportsTab(client: widget.client, wash: wash, canManageCash: !widget.isStaff, visible: activeTab == 2)
                             else const SizedBox.shrink(),
-                            AccountSettingsPanel(client: widget.client, onBusinessSettings: () => _openSettings(wash), businessExtra: _subscriptionSettings(wash)),
+                            if (!widget.isStaff && (_directoryOpened || activeTab == 3))
+                              CustomerDirectory(
+                                key: ValueKey('owner-directory-$washId'),
+                                client: widget.client,
+                                washId: washId,
+                                embedded: true,
+                              )
+                            else const SizedBox.shrink(),
                           ],
                         )),
                 ),
-                if (_tab == 0)
+                if (activeTab == 0)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
                     child: SizedBox(
@@ -570,8 +614,11 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
               labelTextStyle: const WidgetStatePropertyAll(TextStyle(fontSize:11,fontWeight:FontWeight.w600))),
             child: NavigationBar(
             height: 84,
-            selectedIndex: allowCash ? _tab : (_tab>=2 ? 2 : _tab),
-            onDestinationSelected: (index) => setState(() => _tab = !allowCash && index==2 ? 3 : index),
+            selectedIndex: tabs.indexOf(activeTab),
+            onDestinationSelected: (index) => setState(() {
+              _tab = tabs[index];
+              if (_tab == 3) _directoryOpened = true;
+            }),
             destinations: [
               NavigationDestination(
                 icon: Icon(Icons.view_column_outlined),
@@ -589,15 +636,15 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 ),
                 label: context.l10n.text('appointments'),
               ),
-              if(allowCash) NavigationDestination(
-                icon: Icon(Icons.payments_outlined),
-                selectedIcon: Icon(Icons.payments),
-                label: context.l10n.text('nav_cash'),
+              if (!widget.isStaff) NavigationDestination(
+                icon: const Icon(Icons.people_outline),
+                selectedIcon: const Icon(Icons.people),
+                label: context.l10n.text('nav_customers'),
               ),
-              NavigationDestination(
-                icon: Icon(Icons.settings_outlined),
-                selectedIcon: Icon(Icons.settings),
-                label: context.l10n.text('settings'),
+              if (allowCash) NavigationDestination(
+                icon: const Icon(Icons.payments_outlined),
+                selectedIcon: const Icon(Icons.payments),
+                label: context.l10n.text('nav_cash'),
               ),
             ],
           )),
@@ -1489,7 +1536,9 @@ class _TicketCard extends StatelessWidget {
       'ready' => ticket['ready_at'],
       _ => ticket['created_at'],
     };
-    final stageColor = ticketStatusForeground(status);
+    final stageColor = Theme.of(context).brightness == Brightness.light
+        ? ticketStatusColor(status)
+        : ticketStatusForeground(status);
     final elapsed = elapsedLabel(startedAt, minuteUnit: context.l10n.text('minutes_short'));
     final reducedMotion = MediaQuery.of(context).disableAnimations;
     final pickup = ticket['pickup_address']?.toString().trim().isNotEmpty == true;
@@ -1543,6 +1592,8 @@ class _TicketCard extends StatelessWidget {
             const SizedBox(width: 8),
             WorkflowActionButton(
               compact: true,
+              backgroundColor: ticketStatusColor(status),
+              foregroundColor: Colors.white,
               action: quickAction ?? onTap,
               label: context.l10n.text(status == 'waiting' ? 'compact_start'
                   : status == 'washing' ? 'compact_ready'

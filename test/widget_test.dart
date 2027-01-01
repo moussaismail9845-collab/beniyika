@@ -210,7 +210,7 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      expect(find.text(AppLocalizations(locale).text('book')).hitTestable(),findsOneWidget);
+      expect(find.text(AppLocalizations(locale).text('booking_continue')).hitTestable(),findsOneWidget);
       await tester.tap(find.text('27 AB 123'));
       await tester.pumpAndSettle();
       expect(find.text('Toyota'), findsOneWidget);
@@ -218,7 +218,19 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.drag(find.byType(flutter.ListView).first,const flutter.Offset(0,-600));
       await tester.pumpAndSettle();
-      expect(find.text(AppLocalizations(locale).text('book')).hitTestable(),findsOneWidget);
+      expect(find.text(AppLocalizations(locale).text('booking_continue')).hitTestable(),findsOneWidget);
+      await tester.ensureVisible(find.text('Standard wash'));
+      await tester.tap(find.text('Standard wash'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const flutter.ValueKey('booking-primary-action')));
+      await tester.pumpAndSettle();
+      expect(find.text(AppLocalizations(locale).text('book')).hitTestable(), findsOneWidget);
+      expect(find.text('27 AB 123'), findsOneWidget);
+      expect(find.text('Standard wash'), findsOneWidget);
+      await tester.tap(find.text(AppLocalizations(locale).text('booking_edit_selection')));
+      await tester.pumpAndSettle();
+      expect(find.text(AppLocalizations(locale).text('booking_continue')).hitTestable(),findsOneWidget);
+      expect(tester.widget<flutter.CheckboxListTile>(find.byType(flutter.CheckboxListTile).first).value, isTrue);
       expect(tester.takeException(),isNull);
     }
   });

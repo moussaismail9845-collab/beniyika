@@ -12,9 +12,11 @@ class CustomerDirectory extends StatefulWidget {
     super.key,
     required this.client,
     required this.washId,
+    this.embedded = false,
   });
   final SupabaseClient client;
   final String washId;
+  final bool embedded;
   @override
   State<CustomerDirectory> createState() => _DirectoryState();
 }
@@ -54,9 +56,8 @@ class _DirectoryState extends State<CustomerDirectory> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(context.l10n.text('directory'))),
-    body: Column(
+  Widget build(BuildContext context) {
+    final content = Column(
       children: [
         Padding(
           padding: const EdgeInsets.all(12),
@@ -154,8 +155,14 @@ class _DirectoryState extends State<CustomerDirectory> {
           ),
         ),
       ],
-    ),
-  );
+    );
+    return widget.embedded
+        ? content
+        : Scaffold(
+            appBar: AppBar(title: Text(context.l10n.text('directory'))),
+            body: content,
+          );
+  }
 }
 
 class _Visits extends StatefulWidget {

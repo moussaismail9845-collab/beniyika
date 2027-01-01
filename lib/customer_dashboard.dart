@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart' as fm show BackButton;
+import 'package:flutter/widgets.dart' as fw show FocusScope;
 import 'package:flutter/services.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
@@ -1403,6 +1405,7 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
   double _price = 0;
   bool _pickupRequested = false;
   bool _saving = false;
+  int _bookingStep = 0;
   bool _suggestedSize = false;
   final _requestId = newClientRequestId();
 
@@ -1462,6 +1465,18 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
       });
       _updatePrices();
     }
+  }
+
+  bool get _canAdvance =>
+      !_saving &&
+      _plate.text.trim().isNotEmpty &&
+      _size != null &&
+      _services.isNotEmpty;
+
+  void _showBookingStep(int step) {
+    if (_saving || (step == 1 && !_canAdvance)) return;
+    fw.FocusScope.of(context).unfocus();
+    setState(() => _bookingStep = step);
   }
 
   bool get _canSubmit =>
@@ -1629,22 +1644,42 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !_saving,
+    canPop: !_saving && _bookingStep == 0,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && !_saving && _bookingStep == 1) _showBookingStep(0);
+    },
     child: Scaffold(
     appBar: AppBar(
-      automaticallyImplyLeading: !_saving,
+      automaticallyImplyLeading: !_saving && _bookingStep == 0,
+      leading: !_saving && _bookingStep == 1
+          ? fm.BackButton(onPressed: () => _showBookingStep(0))
+          : null,
       title: Text(context.l10n.text('book_at').replaceAll('{wash}',
           widget.wash['name']?.toString() ?? context.l10n.text('wash'))),
     ),
     body: SafeArea(
       child: Column(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('${_bookingStep + 2}/3 · ${context.l10n.text(_bookingStep == 0 ? 'booking_vehicle_services' : 'booking_time_confirm')}',
+                    style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 6),
+                LinearProgressIndicator(value: (_bookingStep + 2) / 3),
+              ],
+            ),
+          ),
           Expanded(
             child: IgnorePointer(
               ignoring: _saving,
               child: ListView(
+                key: ValueKey('booking-step-$_bookingStep'),
                 padding: const EdgeInsets.all(16),
                 children: [
+          if (_bookingStep == 0) ...[
           if(widget.wash['working_hours']!=null) Text("${context.l10n.text('hours')} · ${widget.wash['working_hours']}"),
           if(widget.wash['slot_minutes']==null) Text(context.l10n.text('pending_visit')),
           if (_recentVehicles.isNotEmpty) ...[
@@ -1728,6 +1763,29 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
                 _updatePrices();
               },
             ),
+          ] else ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(_plate.text.trim(), textDirection: TextDirection.ltr,
+                      style: Theme.of(context).textTheme.titleMedium),
+                  Text('${_brandModel.text} · ${context.l10n.text(_size ?? 'car_size')}'),
+                  Text(_services.join(' · ')),
+                  Text(context.l10n.text('price_label').replaceAll('{price}', money(_displayedPrice))),
+                  TextButton.icon(
+                    onPressed: _saving ? null : () => _showBookingStep(0),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: Text(context.l10n.text('booking_edit_selection')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (widget.wash['slot_minutes'] == null)
+            Text(context.l10n.text('pending_visit')),
           const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: _pickDateTime,
@@ -1803,6 +1861,7 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
             maxLines: 3,
             decoration: InputDecoration(labelText: context.l10n.text('notes_optional')),
           ),
+          ],
                 ],
               ),
             ),
@@ -1814,7 +1873,10 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if(!_canSubmit&&!_saving)
+                  if (_bookingStep == 0 && !_canAdvance)
+                    Text(context.l10n.text(_plate.text.trim().isEmpty ? 'plate_number' : _size == null ? 'car_size' : 'service_package'),
+                        style: Theme.of(context).textTheme.bodySmall),
+                  if(_bookingStep == 1 && !_canSubmit&&!_saving)
                     Text(_pickupRequested && normalizedTrackingPhone(_customerPhone.text)==null?context.l10n.text('valid_phone_required'):
                       _pickupRequested && _pickupAddress.text.trim().length<5?context.l10n.text('pickup_address_required'):
                       _plate.text.trim().isEmpty?context.l10n.text('plate_number'):_size==null?context.l10n.text('car_size'):
@@ -1824,11 +1886,15 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
                       style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   FilledButton.icon(
-                    onPressed: _canSubmit ? _submit : null,
+                    key: const ValueKey('booking-primary-action'),
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                    onPressed: _bookingStep == 0
+                        ? (_canAdvance ? () => _showBookingStep(1) : null)
+                        : (_canSubmit ? _submit : null),
                     icon: _saving
                         ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.event_available),
-                    label: Text(context.l10n.text(_saving ? 'booking_in_progress' : 'book')),
+                    label: Text(context.l10n.text(_saving ? 'booking_in_progress' : _bookingStep == 0 ? 'booking_continue' : 'book')),
                   ),
                 ],
               ),
