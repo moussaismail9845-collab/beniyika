@@ -17,7 +17,6 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: theme,
-            navigatorObservers: [MenuDimObserver()],
             home: Scaffold(
               body: Builder(
                 builder: (context) => TextButton(
@@ -38,8 +37,8 @@ void main() {
                             },
                             child: const Text('open'),
                           ),
-                          DropdownButton<String>(
-                            value: 'a',
+                          DropdownButtonFormField<String>(
+                            initialValue: 'a',
                             items: const [
                               DropdownMenuItem(value: 'a', child: Text('A')),
                               DropdownMenuItem(value: 'b', child: Text('B')),
@@ -79,7 +78,10 @@ void main() {
         for (var i = 0; i < 2; i++) {
           await tester.tap(find.text('A'));
           await tester.pumpAndSettle();
-          expect(find.byKey(const ValueKey('menu-dim')), findsOneWidget);
+          // Native dropdowns must not add a global scrim over their own content.
+          expect(find.byKey(const ValueKey('menu-dim')), findsNothing);
+          expect(barriers, findsOneWidget);
+          expect(find.text('B').last.hitTestable(), findsOneWidget);
           if (i == 0) {
             await tester.binding.handlePopRoute();
           } else {
