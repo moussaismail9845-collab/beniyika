@@ -8,9 +8,9 @@ CREATE OR REPLACE FUNCTION public.is_wash_staff(uuid) RETURNS boolean LANGUAGE s
  SELECT auth.uid()='00000000-0000-0000-0000-000000000005' AND $1='00000000-0000-0000-0000-000000000011' $$;
 -- Include the historical BEFORE trigger to catch double application.
 \ir service_discount.sql
-\ir ../supabase/migrations/20270101010000_quick_intake.sql
-\ir ../supabase/migrations/20270101011000_service_totals.sql
-\ir ../supabase/migrations/20270101012000_walk_in_and_debt.sql
+\ir ../supabase/migrations/20270101094538_quick_intake.sql
+\ir ../supabase/migrations/20270101094542_service_totals.sql
+\ir ../supabase/migrations/20270101094545_walk_in_and_debt.sql
 UPDATE public.wash_services SET discount_percent=20 WHERE name='Basic';
 INSERT INTO public.wash_services(wash_id,name,price,discount_percent,pickup_delivery_fee)
  VALUES('00000000-0000-0000-0000-000000000011','Wax',10.05,50,15);

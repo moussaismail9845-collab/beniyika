@@ -2,7 +2,7 @@ name: Disposable subscription database regression
 on:
   pull_request:
     paths:
-      - 'supabase/migrations/20261231180000_simple_subscription_payments.sql'
+      - 'supabase/migrations/20270101094522_simple_subscription_payments.sql'
       - 'database_review/subscription_*_regression.sql'
       - '.github/workflows/subscription-db-regression.yml'
 jobs:
@@ -21,6 +21,6 @@ jobs:
       - name: Run only inside disposable PostgreSQL service
         run: |
           set -e
-          for file in database_review/subscription_fixture_regression.sql supabase/migrations/20261231180000_simple_subscription_payments.sql database_review/subscription_assertions_regression.sql; do
+          for file in database_review/subscription_fixture_regression.sql supabase/migrations/20270101094522_simple_subscription_payments.sql database_review/subscription_assertions_regression.sql; do
             docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1 < "$file"
           done

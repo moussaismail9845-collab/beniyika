@@ -10,7 +10,7 @@ initdb -D "$PGHOST/db" -A trust --no-locale --encoding=UTF8 > "$PGHOST/init.log"
 pg_ctl -D "$PGHOST/db" -o "-k $PGHOST -p $PGPORT -h ''" -l "$PGHOST/server.log" start
 trap 'pg_ctl -D "$PGHOST/db" stop' EXIT
 psql -X -v ON_ERROR_STOP=1 -f database_review/subscription_fixture_regression.sql \
- -f supabase/migrations/20261231180000_simple_subscription_payments.sql \
+ -f supabase/migrations/20270101094522_simple_subscription_payments.sql \
  -f database_review/subscription_assertions_regression.sql \
  -f database_review/workflow_regression.sql
 # Recreate the fixtures only in this disposable server for independent connections.

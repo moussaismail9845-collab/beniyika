@@ -12,8 +12,8 @@ CREATE TABLE public.vehicles(wash_id uuid,plate_number text,customer_name text,c
 CREATE FUNCTION public.update_wash_pins(uuid,text,text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN IF $2='fail' THEN RAISE EXCEPTION 'mock PIN rejected'; END IF; END $$;
 GRANT SELECT,INSERT,UPDATE ON public.wash_tickets,public.expenses,public.daily_closings TO authenticated;
-\ir ../supabase/migrations/20261231190000_cash_and_access.sql
-\ir ../supabase/migrations/20261231191000_workflow.sql
+\ir ../supabase/migrations/20270101094530_cash_and_access.sql
+\ir ../supabase/migrations/20270101094534_workflow.sql
 ALTER TABLE public.wash_tickets ENABLE ROW LEVEL SECURITY;
 CREATE POLICY fixture_read ON public.wash_tickets FOR ALL TO authenticated USING (true);
 UPDATE public.washes SET is_open=true,latitude=40,longitude=30 WHERE id='00000000-0000-0000-0000-000000000011';
