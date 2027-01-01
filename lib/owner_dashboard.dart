@@ -16,6 +16,10 @@ import 'dashboard_common.dart';
 import 'panel_motion.dart';
 import 'workflow_widgets.dart';
 import 'owner_offline_queue.dart';
+import 'package:http/http.dart' show ClientException;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'stage_outbox.dart';
+import 'ready_consent.dart';
 import 'owner_offline_localizations.dart';
 
 const _initialRequestTimeout = Duration(seconds: 20);
@@ -79,6 +83,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   Timer? _clock;
   Timer? _queueClock;
   OwnerOfflineQueue? _offlineQueue;
+  StageOutbox? _stages;
+  String? _draftWash;
+  String get _draftScope => 'otowashio.draft.wash.1.${widget.user.id}';
   String? _queueWashId;
   List<Map<String, dynamic>>? _lastLiveTickets;
   bool _ticketStreamFailed = false;
@@ -103,6 +110,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     });
     _queueClock = Timer.periodic(const Duration(seconds: 12), (_) {
       final queue = _offlineQueue;
+      if (_draftWash != null) unawaited(_pollSubscription());
+      unawaited(_stages?.sync());
       if (queue != null) {
         if (_ticketStreamFailed && _queueWashId != null) {
           _retryTickets(_queueWashId!);
@@ -130,6 +139,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   void _disposeQueue() {
+    _stages?.dispose();
+    _stages=null;
+    _draftWash=null;
     _offlineQueue?.dispose();
     _offlineQueue = null;
     _queueWashId = null;
@@ -166,6 +178,14 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       },
     );
     _offlineQueue = queue;
+    _stages=StageOutbox(ownerId,washId,queue.isCurrent,(ticket,target) async {
+      return await client.rpc('sync_owner_stage',params:{
+        'p_wash':washId,'p_ticket':ticket,'p_target':target,
+      }).retry(enabled:false).timeout(const Duration(seconds:8)) as String;
+    },(){ if(queue.isCurrent()) _retryTickets(washId); });
+    _stages!.addListener(_queueUpdated);
+    unawaited(_stages!.sync());
+    unawaited(_rememberDraftScope(_draftScope,washId));
     queue.addListener(_queueUpdated);
     queue.startAutoSync();
   }
@@ -184,14 +204,33 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     final requestedStaff = widget.isStaff;
     final washId = widget.isStaff ? widget.staffWashId : null;
     if (widget.isStaff && (washId == null || washId.isEmpty)) return null;
-    final result = await widget.client
-        .rpc('get_owner_wash_dashboard', params: {'p_wash_id': washId})
-        .timeout(_initialRequestTimeout);
+    dynamic result;
+    try {
+      result=await requestedClient.rpc('get_owner_wash_dashboard',params:{'p_wash_id':washId})
+          .retry(enabled:false).timeout(_initialRequestTimeout);
+    } catch (error) {
+      // Only a connection failure can enable the write-only local draft screen.
+      if (!requestedStaff && (error is ClientException || error is TimeoutException) &&
+          mounted && requestedUserId==widget.user.id && requestedClient==widget.client &&
+          requestedClient.auth.currentUser?.id==requestedUserId &&
+          requestedClient.auth.currentSession?.isExpired==false && _offlineQueue==null) {
+        try {
+          final saved=await SharedPreferencesAsync().getString(_draftScope);
+          if(mounted && requestedUserId==widget.user.id && requestedClient==widget.client &&
+             saved!=null && saved.isNotEmpty) { _draftWash=saved; }
+        } catch (_) { /* The ordinary retry page is still usable. */ }
+      }
+      rethrow;
+    }
     final wash = ownerWashDashboardRow(result);
     if (!mounted || requestedUserId != widget.user.id ||
         requestedClient != widget.client || requestedStaff != widget.isStaff ||
         (requestedStaff && washId != widget.staffWashId)) {
       return null;
+    }
+    _draftWash=null;
+    if (!widget.isStaff && (wash==null || !const ['active','trial'].contains(wash['subscription_status']))) {
+      unawaited(_rememberDraftScope(_draftScope,null));
     }
     if (wash == null) {
       _disposeQueue();
@@ -216,6 +255,27 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       _disposeQueue();
     }
     return wash;
+  }
+
+  Future<void> _rememberDraftScope(String key,String? id) async {
+    try {
+      final prefs=SharedPreferencesAsync();
+      if(id==null){await prefs.remove(key);}else{await prefs.setString(key,id);}
+    } catch (_) { /* No offline shortcut if storage is unavailable. */ }
+  }
+
+  Future<void> _newLocalDraft(String wash) async {
+    final client=widget.client;
+    final owner=widget.user.id;
+    bool current()=>mounted && !widget.isStaff && widget.client==client && owner==widget.user.id &&
+        client.auth.currentUser?.id==owner;
+    if(!current()||client.auth.currentSession?.isExpired!=false)return;
+    final drafts=OwnerOfflineQueue(store:PreferencesOwnerQueueStore(ownerId:owner,washId:wash),
+      remote:SupabaseOwnerQueueRemote(client:client,ownerId:owner,washId:wash),isCurrent:current);
+    try {
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AddVehicleSheet(
+        client:client,wash:{'id':wash},offlineQueue:drafts,canEditPrice:true,onCreated:(){})));
+    } finally {drafts.dispose();}
   }
 
   Future<void> _refreshWash() async {
@@ -326,6 +386,14 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       future: _washFuture,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
+          if(_draftWash case final String draft) {
+            return Scaffold(appBar:AppBar(title:const Text('OtoWashio')),
+              body:SafeArea(child:ListView(padding:const EdgeInsets.all(24),children:[
+                Text(context.l10n.offlineText('offline_drafts')),
+                FilledButton(onPressed:()=>_newLocalDraft(draft),child:Text(context.l10n.text('add_vehicle'))),
+                TextButton(onPressed:_refreshWash,child:Text(context.l10n.text('retry'))),
+              ])));
+          }
           return _OwnerError(
             error: snapshot.error!,
             onRetry: _refreshWash,
@@ -408,9 +476,11 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         }
         final liveUnavailable = _ticketStreamFailed || snapshot.hasError ||
             (queue?.connectionUnavailable == true && queue!.items.isNotEmpty);
-        final tickets = snapshot.data ?? _lastLiveTickets ?? const <Map<String, dynamic>>[];
+        final source = snapshot.data ?? _lastLiveTickets ?? const <Map<String, dynamic>>[];
+        final stages=_stages;
+        final tickets=stages==null?source:source.map(stages.project).toList();
         if (snapshot.hasData && !_ticketStreamFailed && !snapshot.hasError) {
-          _observeNotifications(tickets);
+          _observeNotifications(source);
         }
         final unreadCount = tickets
             .where(
@@ -463,6 +533,18 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           body: WashDoodleBackground(
             child: Column(
               children: [
+                if (stages!=null && (stages.count>0 || stages.conflict || stages.error))
+                  TextButton.icon(icon:const Icon(Icons.sync),
+                    onPressed:()async{
+                      if(stages.conflict){
+                        final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+                          content:Text(c.l10n.offlineText('stage_changed')),
+                          actions:[TextButton(onPressed:()=>Navigator.pop(c,true),child:Text(c.l10n.text('refresh')))]));
+                        if(ok==true)await stages.acknowledgeConflicts();
+                      }
+                      await stages.sync();
+                      if(mounted && _queueWashId==washId)_retryTickets(washId);
+                    },label:Text(context.l10n.offlineText(stages.error?'offline_storage_error':stages.conflict?'stage_changed':'stage_saved').replaceAll('{n}','${stages.count}'))),
                 if (queue != null && liveUnavailable)
                   MaterialBanner(
                     content: Text(context.l10n.offlineText('offline_live_stale')),
@@ -632,14 +714,28 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     String nextStatus, {
     String? paymentMethod,
   }) async {
-    if (_offlineQueue != null && _ticketStreamFailed) {
+    final manual=ticket['_manual_ready']==true;
+    final stages=_stages;
+    final local=stages!=null && !manual && paymentMethod==null &&
+      ticket['wash_id']==_queueWashId &&
+      ((ticket['status']=='waiting' && nextStatus=='washing') ||
+       (ticket['status']=='washing' && nextStatus=='ready'));
+    if (!local && (_offlineQueue != null && _ticketStreamFailed ||
+        ticket['_local_stage']==true || stages?.has(ticket['id'].toString())==true)) {
       _showError(context.l10n.offlineText('offline_transition_requires_connection'));
       return false;
     }
     final id = ticket['id'].toString();
     if (!_transitioning.add(id)) return false;
     try {
-      if(nextStatus=='accept_visit'){
+      if(local){
+        try{await stages.add(id,nextStatus);}catch(_){
+          if(mounted)_showError(context.l10n.offlineText('offline_save_failed'));
+          return false;
+        }
+      } else if(manual && nextStatus=='ready'){
+        await widget.client.rpc('manual_ready',params:{'p_ticket':id}).retry(enabled:false).timeout(_initialRequestTimeout);
+      } else if(nextStatus=='accept_visit'){
         await widget.client.rpc('accept_visit',params:{'p_ticket':ticket['id'],'p_when':ticket['scheduled_time']});
       } else if (const ['picking_up', 'at_wash', 'returning'].contains(nextStatus)) {
         await widget.client
@@ -1283,6 +1379,9 @@ class _ActiveBoardState extends State<ActiveBoard> {
                 style: Theme.of(sheetContext).textTheme.titleLarge,
               ),
               const SizedBox(height: 12),
+              if ((status=='waiting'||status=='washing') && wash['owner_id']==client.auth.currentUser?.id &&
+                  deliveryWhatsAppNumber(ticket['customer_phone'])!=null)
+                ReadyConsent(client:client,ticket:ticket),
               if (status == 'ready' && !pickup) ...[
                 DeliveryActionButtons(
                   whatsappAvailable: deliveryWhatsAppNumber(ticket['customer_phone']) != null,
@@ -1352,7 +1451,7 @@ class _ActiveBoardState extends State<ActiveBoard> {
                 WorkflowActionButton(
                   outlined: true,
                   action: () async {
-                    final updated = await _advanceFromBoard(ticket, 'ready');
+                    final updated = await _advanceFromBoard({...ticket,'_manual_ready':true}, 'ready');
                     if (updated) {
                       if (sheetContext.mounted) Navigator.pop(sheetContext);
                       if (mounted) await _sendReadyMessage(this.context, ticket);

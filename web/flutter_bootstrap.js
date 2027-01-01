@@ -1,6 +1,5 @@
 {{flutter_js}}
 {{flutter_build_config}}
 
-// The previous generated Flutter worker is retired by index.html. Do not
-// register it again: forms saved offline are handled by the owner's outbox.
+// index.html registers the static release worker. Order data stays outside it.
 _flutter.loader.load();

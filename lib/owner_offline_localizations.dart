@@ -11,7 +11,11 @@ const _offlineStrings = <String, Map<String, String>>{
   'en': {
     'offline_transition_requires_connection':
         'Changing vehicle status requires an internet connection.',
-    'offline_live_stale': 'Live updates unavailable. Showing last known data; only new vehicle entries are saved offline.',
+    'offline_live_stale': 'Live updates paused. Showing last known data.',
+    'offline_drafts': 'Local intake only. Ownership is checked before syncing.',
+    'stage_saved': 'Pending stages {n}',
+    'stage_changed': 'Visit changed. Review the server status.',
+    'wa_consent': 'Customer agreed to one automatic WhatsApp message when this car is ready.',
     'offline_summary':
         'Local queue: {pending} awaiting sync · {failed} need attention',
     'offline_saved_locally':
@@ -36,7 +40,11 @@ const _offlineStrings = <String, Map<String, String>>{
   'tr': {
     'offline_transition_requires_connection':
         'Araç durumunu değiştirmek için internet bağlantısı gerekir.',
-    'offline_live_stale': 'Canlı güncellemeler yok. Son bilinen veriler gösteriliyor; çevrimdışı yalnızca yeni araç kaydı yapılabilir.',
+    'offline_live_stale': 'Canlı veri yok. Son kayıtlar gösteriliyor.',
+    'offline_drafts': 'Yalnızca yerel araç kaydı. Eşitleme öncesi yetki kontrol edilir.',
+    'stage_saved': 'Bekleyen durumlar {n}',
+    'stage_changed': 'Ziyaret değişti. Güncel durumu kontrol edin.',
+    'wa_consent': 'Müşteri araç hazır olduğunda tek bir otomatik WhatsApp mesajına izin verdi.',
     'offline_summary':
         'Yerel sıra: {pending} eşitleme bekliyor · {failed} kontrol edilmeli',
     'offline_saved_locally':
@@ -62,7 +70,11 @@ const _offlineStrings = <String, Map<String, String>>{
   'ar': {
     'offline_transition_requires_connection':
         'تغيير حالة السيارة يتطلب اتصالاً بالإنترنت.',
-    'offline_live_stale': 'التحديث المباشر غير متاح. تظهر آخر بيانات معروفة؛ دون اتصال يمكنك إضافة سيارات جديدة فقط.',
+    'offline_live_stale': 'التحديث متوقف. تظهر آخر بيانات معروفة.',
+    'offline_drafts': 'يمكن حفظ سيارة محلياً فقط. تُراجع صلاحية الحساب قبل المزامنة.',
+    'stage_saved': 'حالات بانتظار المزامنة {n}',
+    'stage_changed': 'تغيّرت الزيارة على جهاز آخر. راجع حالة الخادم.',
+    'wa_consent': 'وافق الزبون على تلقي رسالة واتساب تلقائية واحدة عند جاهزية هذه السيارة.',
     'offline_summary':
         'محلياً: {pending} بانتظار المزامنة · {failed} تحتاج مراجعة',
     'offline_saved_locally':
@@ -90,7 +102,11 @@ const _offlineStrings = <String, Map<String, String>>{
   },
   'de': {
     'offline_transition_requires_connection': 'Zum Ändern des Fahrzeugstatus ist eine Internetverbindung erforderlich.',
-    'offline_live_stale': 'Live-Aktualisierung nicht verfügbar. Letzte bekannte Daten; offline können nur neue Fahrzeuge erfasst werden.',
+    'offline_live_stale': 'Letzter bekannter Stand.',
+    'offline_drafts': 'Nur lokale Erfassung. Berechtigung wird vor dem Abgleich geprüft.',
+    'stage_saved': 'Ausstehende Änderungen {n}',
+    'stage_changed': 'Besuch geändert. Status prüfen.',
+    'wa_consent': 'Zustimmung für eine automatische WhatsApp-Nachricht, wenn das Auto fertig ist.',
     'offline_summary':
         'Lokal: {pending} warten auf Synchronisierung · {failed} zu prüfen',
     'offline_saved_locally': 'Auf diesem Gerät gespeichert. Die Synchronisierung erfolgt bei Verbindung.',
@@ -113,7 +129,11 @@ const _offlineStrings = <String, Map<String, String>>{
   },
   'fr': {
     'offline_transition_requires_connection': 'La modification du statut du véhicule nécessite une connexion Internet.',
-    'offline_live_stale': 'Mise à jour en direct indisponible. Dernières données connues ; seuls les nouveaux véhicules sont enregistrés hors ligne.',
+    'offline_live_stale': 'Dernières données connues.',
+    'offline_drafts': 'Saisie locale seulement. Accès vérifié avant synchronisation.',
+    'stage_saved': 'Étapes en attente {n}',
+    'stage_changed': 'Visite modifiée. Vérifiez son état.',
+    'wa_consent': 'Accord du client pour un seul WhatsApp automatique quand le véhicule est prêt.',
     'offline_summary':
         'Local : {pending} en attente de synchronisation · {failed} à vérifier',
     'offline_saved_locally': 'Enregistré sur cet appareil. Synchronisation automatique au retour de la connexion.',
@@ -139,7 +159,11 @@ const _offlineStrings = <String, Map<String, String>>{
   'es': {
     'offline_transition_requires_connection':
         'Cambiar el estado del vehículo requiere conexión a Internet.',
-    'offline_live_stale': 'Actualización en directo no disponible. Últimos datos conocidos; solo se registran vehículos nuevos sin conexión.',
+    'offline_live_stale': 'Últimos datos disponibles.',
+    'offline_drafts': 'Solo registro local. Se verifica el acceso antes de sincronizar.',
+    'stage_saved': 'Estados pendientes {n}',
+    'stage_changed': 'Visita modificada. Revisa el estado.',
+    'wa_consent': 'El cliente acepta un WhatsApp automático cuando el vehículo esté listo.',
     'offline_summary':
         'Local: {pending} sin sincronizar · {failed} por revisar',
     'offline_saved_locally': 'Guardado en este dispositivo. Sincronización automática al volver la conexión.',
@@ -164,7 +188,11 @@ const _offlineStrings = <String, Map<String, String>>{
   'nl': {
     'offline_transition_requires_connection':
         'Om de voertuigstatus te wijzigen is internetverbinding nodig.',
-    'offline_live_stale': 'Live-updates niet beschikbaar. Laatst bekende gegevens; offline kunt u alleen nieuwe voertuigen registreren.',
+    'offline_live_stale': 'Laatst bekende gegevens.',
+    'offline_drafts': 'Alleen lokale invoer. Toegang wordt voor synchronisatie gecontroleerd.',
+    'stage_saved': 'Wachtende stappen {n}',
+    'stage_changed': 'Bezoek gewijzigd. Controleer de status.',
+    'wa_consent': 'Klant stemt in met één automatisch WhatsApp-bericht zodra de auto klaar is.',
     'offline_summary': 'Lokaal: {pending} wachtend op synchronisatie · {failed} te controleren',
     'offline_saved_locally':
         'Op dit apparaat opgeslagen. Synchronisatie zodra verbinding terug is.',

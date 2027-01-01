@@ -3,6 +3,7 @@
     "lang": "tr",
     "short_name": "OtoWashio",
     "start_url": ".",
+    "scope": "./",
     "display": "standalone",
     "background_color": "#080F20",
     "theme_color": "#122138",
