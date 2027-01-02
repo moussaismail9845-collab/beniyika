@@ -7,6 +7,9 @@ extension BookingLabels on AppLocalizations {
 
 const _labels = {
   'ar': {
+    'choose': 'اختر المغسلة',
+    'selected': 'المغسلة المختارة',
+    'duration': 'المدة التقديرية',
     'vehicle': 'السيارة والخدمة',
     'when': 'الوقت والتأكيد',
     'next': 'أقرب موعد',
@@ -22,6 +25,9 @@ const _labels = {
     'fee': 'الاستلام والتوصيل',
   },
   'tr': {
+    'choose': 'Yıkamacıyı seç',
+    'selected': 'Seçili yıkamacı',
+    'duration': 'Tahmini süre',
     'vehicle': 'Araç ve hizmet',
     'when': 'Saat ve onay',
     'next': 'İlk uygun saat',
@@ -37,6 +43,9 @@ const _labels = {
     'fee': 'Alım ve teslimat',
   },
   'en': {
+    'choose': 'Select wash',
+    'selected': 'Selected wash',
+    'duration': 'Estimated duration',
     'vehicle': 'Car and service',
     'when': 'Time and confirmation',
     'next': 'Next slot',
@@ -53,6 +62,9 @@ const _labels = {
     'fee': 'Pickup and delivery',
   },
   'fr': {
+    'choose': 'Choisir ce centre',
+    'selected': 'Centre sélectionné',
+    'duration': 'Durée estimée',
     'vehicle': 'Véhicule et service',
     'when': 'Heure et confirmation',
     'next': 'Prochain créneau',
@@ -68,6 +80,9 @@ const _labels = {
     'fee': 'Collecte et retour',
   },
   'de': {
+    'choose': 'Waschanlage wählen',
+    'selected': 'Ausgewählt',
+    'duration': 'Geschätzte Dauer',
     'vehicle': 'Auto und Service',
     'when': 'Zeit und Bestätigung',
     'next': 'Nächster Termin',
@@ -83,6 +98,9 @@ const _labels = {
     'fee': 'Abholung und Rückgabe',
   },
   'es': {
+    'choose': 'Elegir centro',
+    'selected': 'Centro elegido',
+    'duration': 'Duración estimada',
     'vehicle': 'Vehículo y servicio',
     'when': 'Hora y confirmación',
     'next': 'Próxima cita',
@@ -98,6 +116,9 @@ const _labels = {
     'fee': 'Recogida y entrega',
   },
   'nl': {
+    'choose': 'Wasstraat kiezen',
+    'selected': 'Geselecteerd',
+    'duration': 'Geschatte duur',
     'vehicle': 'Auto en service',
     'when': 'Tijd en bevestiging',
     'next': 'Eerst beschikbaar',

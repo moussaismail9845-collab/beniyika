@@ -7,7 +7,7 @@ import 'package:beniyika/dashboard_common.dart';
 import 'package:beniyika/main.dart';
 import 'package:beniyika/oto_theme.dart';
 import 'package:beniyika/workflow_widgets.dart';
-import 'package:beniyika/customer_dashboard.dart' show BookAppointmentPage;
+import 'package:beniyika/customer_dashboard.dart' show BookAppointmentPage, lowestWashServicePrice;
 import 'package:material_ui/material_ui.dart' as flutter;
 import 'package:beniyika/owner_dashboard.dart'
     show CashReportSummary, WashNameBanner;
@@ -210,7 +210,7 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      expect(find.text(AppLocalizations(locale).text('book')).hitTestable(),findsOneWidget);
+      expect(find.text(AppLocalizations(locale).text('booking_continue')).hitTestable(),findsOneWidget);
       await tester.tap(find.text('27 AB 123'));
       await tester.pumpAndSettle();
       expect(find.text('Toyota'), findsOneWidget);
@@ -218,9 +218,30 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.drag(find.byType(flutter.ListView).first,const flutter.Offset(0,-600));
       await tester.pumpAndSettle();
-      expect(find.text(AppLocalizations(locale).text('book')).hitTestable(),findsOneWidget);
+      expect(find.text(AppLocalizations(locale).text('booking_continue')).hitTestable(),findsOneWidget);
+      await tester.ensureVisible(find.text('Standard wash'));
+      await tester.tap(find.text('Standard wash'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const flutter.ValueKey('booking-primary-action')));
+      await tester.pumpAndSettle();
+      expect(find.text(AppLocalizations(locale).text('book')).hitTestable(), findsOneWidget);
+      expect(find.text('27 AB 123'), findsOneWidget);
+      expect(find.text('Standard wash'), findsOneWidget);
+      await tester.tap(find.text(AppLocalizations(locale).text('booking_edit_selection')));
+      await tester.pumpAndSettle();
+      expect(find.text(AppLocalizations(locale).text('booking_continue')).hitTestable(),findsOneWidget);
+      expect(tester.widget<flutter.CheckboxListTile>(find.byType(flutter.CheckboxListTile).first).value, isTrue);
       expect(tester.takeException(),isNull);
     }
+  });
+
+  test('marketplace minimum uses current discounted tariffs and does not invent a price', () {
+    expect(lowestWashServicePrice([
+      {'price': 100, 'price_sedan': 100, 'price_suv': 150, 'discount_percent': 20},
+      {'price': 90, 'price_pickup': 110},
+    ]), 80);
+    expect(lowestWashServicePrice([{'price': 90, 'price_sedan': 0}]), 0);
+    expect(lowestWashServicePrice([{'price': null}]), isNull);
   });
 
   test('vehicle size selects correct class price and retains zero and fallback', () {

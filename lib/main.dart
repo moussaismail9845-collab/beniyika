@@ -57,7 +57,6 @@ class MyApp extends StatelessWidget {
             ? 'Cairo'
             : 'Montserrat';
         return ValueListenableBuilder<ThemeMode>(valueListenable:selectedTheme,builder:(context,mode,_)=>MaterialApp(
-          navigatorObservers: [MenuDimObserver()],
           themeMode: mode,
           darkTheme: buildOtoWashTheme(fontFamily),
           onGenerateTitle: (context) => context.l10n.text('app_title'),

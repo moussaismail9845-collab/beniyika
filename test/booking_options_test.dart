@@ -36,6 +36,17 @@ const previous = <String, dynamic>{
 };
 
 void main() {
+  test(
+    'only estimate the duration of a complete and unambiguous selection',
+    () {
+      final basic = {...standard, 'estimated_minutes': 30};
+      final wax = {...extra, 'estimated_minutes': 15};
+      expect(estimatedBookingMinutes([basic, wax], {'Basic', 'Wax'}), 45);
+      expect(estimatedBookingMinutes([basic, extra], {'Basic', 'Wax'}), isNull);
+      expect(estimatedBookingMinutes([basic, basic], {'Basic'}), isNull);
+      expect(estimatedBookingMinutes([basic], {'Basic', 'Wax'}), isNull);
+    },
+  );
   test('sum rounded discounted lines and only one pickup fee', () {
     final full = BookingQuote([standard, extra], {'Basic', 'Wax'}, 'suv', true);
     expect(full.total, 126.03);
@@ -179,6 +190,17 @@ void main() {
         await tester.tap(choice);
         await tester.pumpAndSettle();
         final confirm = find.text(l.text('book'));
+        tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+        await tester.pumpAndSettle();
+        expect(confirm.hitTestable(), findsOneWidget);
+        expect(
+          tester
+              .getSize(find.byKey(const ValueKey('booking-primary-action')))
+              .height,
+          greaterThanOrEqualTo(48),
+        );
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
         await tester.tap(confirm);
         await tester.pumpAndSettle();
         expect(submits, 0);

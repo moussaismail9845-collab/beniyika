@@ -45,6 +45,21 @@ class BookingQuote {
       lines.entries.every((e) => other.lines[e.key] == e.value);
 }
 
+int? estimatedBookingMinutes(Iterable<ServiceRow> rows, Set<String> services) {
+  final durations = <String, int>{};
+  for (final row in rows) {
+    final name = row['name'];
+    if (name is! String || !services.contains(name)) continue;
+    final minutes = int.tryParse(row['estimated_minutes'].toString());
+    if (minutes == null || minutes <= 0 || durations.containsKey(name)) {
+      return null;
+    }
+    durations[name] = minutes;
+  }
+  if (durations.isEmpty || durations.length != services.length) return null;
+  return durations.values.reduce((a, b) => a + b);
+}
+
 Set<String> previousPackages(ServiceRow row) {
   final list = row['service_names'];
   final names = list is List
@@ -64,7 +79,7 @@ Future<List<ServiceRow>> currentPackages(
   final rows = await client
       .from('wash_services')
       .select(
-        'name,price,price_sedan,price_suv,price_pickup,discount_percent,pickup_delivery_fee',
+        'name,price,price_sedan,price_suv,price_pickup,discount_percent,pickup_delivery_fee,estimated_minutes',
       )
       .eq('wash_id', wash)
       .timeout(const Duration(seconds: 12));
@@ -111,10 +126,12 @@ class NextVisit extends StatefulWidget {
     required this.client,
     required this.wash,
     this.select,
+    this.extendedSearch,
   });
   final SupabaseClient client;
   final String wash;
   final ValueChanged<DateTime>? select;
+  final Widget? extendedSearch;
   @override
   State<NextVisit> createState() => _NextVisitState();
 }
@@ -180,10 +197,17 @@ class _NextVisitState extends State<NextVisit> {
           label: Text(l.bookingText('unknown')),
         );
       }
-      if (slot == null) return Text(l.bookingText('none'));
+      if (slot == null) {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [Text(l.bookingText('none')), ?widget.extendedSearch],
+        );
+      }
       final select = widget.select;
       if (select != null) {
         return FilledButton.tonalIcon(
+          key: const ValueKey('booking-next-available'),
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
           onPressed: () {
             if (slot.isAfter(DateTime.now())) {
               select(slot);

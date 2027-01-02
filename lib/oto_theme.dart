@@ -294,34 +294,3 @@ ThemeData buildOtoWashTheme(String fontFamily,{bool light=false}) {
     useMaterial3: true,
   );
 }
-
-/// Built-in dropdowns and popup menus use a transparent barrier. Leave
-/// dismissal, focus and semantics to that barrier and tint underneath it.
-class MenuDimObserver extends NavigatorObserver {
-  @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (route is! PopupRoute || route.barrierColor != null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final overlay = route.navigator?.overlay;
-      if (overlay == null || !route.isActive || route.overlayEntries.isEmpty) {
-        return;
-      }
-      final dim = OverlayEntry(
-        builder: (context) => IgnorePointer(
-          child: FadeTransition(
-            opacity: route.animation!,
-            child: ColoredBox(
-              key: const ValueKey('menu-dim'),
-              color: Theme.of(context).dialogTheme.barrierColor ?? Colors.black54,
-            ),
-          ),
-        ),
-      );
-      overlay.insert(dim, below: route.overlayEntries.first);
-      route.completed.whenComplete(() {
-        if (overlay.mounted) dim.remove();
-        dim.dispose();
-      });
-    });
-  }
-}

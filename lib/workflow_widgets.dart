@@ -410,6 +410,8 @@ class WorkflowActionButton extends StatefulWidget {
     required this.action,
     this.outlined = false,
     this.compact = false,
+    this.backgroundColor,
+    this.foregroundColor,
   });
 
   final String label;
@@ -417,6 +419,8 @@ class WorkflowActionButton extends StatefulWidget {
   final Future<void> Function()? action;
   final bool outlined;
   final bool compact;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
 
   @override
   State<WorkflowActionButton> createState() => _WorkflowActionButtonState();
@@ -453,7 +457,14 @@ class _WorkflowActionButtonState extends State<WorkflowActionButton> {
           width: 88,
           height: 48,
           child: FilledButton(
-            style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6), minimumSize: const Size(48, 48)),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              minimumSize: const Size(48, 48),
+              backgroundColor: widget.backgroundColor,
+              foregroundColor: widget.foregroundColor,
+              disabledBackgroundColor: widget.backgroundColor?.withValues(alpha: .60),
+              disabledForegroundColor: widget.foregroundColor,
+            ),
             onPressed: action,
             child: _busy ? icon : FittedBox(fit: BoxFit.scaleDown,
               child: Text(widget.label, maxLines: 1, softWrap: false)),
