@@ -968,10 +968,10 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     )),
     if(chosen!=null && !typing)
       Padding(padding:const EdgeInsets.fromLTRB(12,4,12,8), child:Row(children:[
-        Expanded(child:Text(chosen['name']?.toString()??'',maxLines:2,overflow:TextOverflow.ellipsis,
+        Expanded(flex: 2,child:Text(chosen['name']?.toString()??'',maxLines:2,overflow:TextOverflow.ellipsis,
           style:Theme.of(context).textTheme.titleSmall)),
         const SizedBox(width:8),
-        Flexible(child:FilledButton.icon(
+        Expanded(flex: 3,child:FilledButton.icon(
           key:const ValueKey('marketplace-book'),
           style:FilledButton.styleFrom(minimumSize:const Size(48,48)),
           onPressed:_booking||_loadingWashes ? null : ()=>_book(chosen),
@@ -1247,11 +1247,15 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                 )),
               ],
             ),
-            if(open)TextButton.icon(
-              onPressed:choose,
-              icon:Icon(selected?Icons.check_circle:Icons.radio_button_unchecked),
-              label:Text(context.l10n.bookingText(selected?'selected':'choose')),
-            ),
+            if(selected)
+              Padding(padding:const EdgeInsets.only(top:6),child:Wrap(
+                spacing:6,alignment:WrapAlignment.center,children:[
+                  Icon(Icons.check_circle,size:18,color:Theme.of(context).colorScheme.primary),
+                  Text(context.l10n.bookingText('selected')),
+                ]))
+            else if(open)
+              TextButton.icon(onPressed:choose,icon:const Icon(Icons.radio_button_unchecked),
+                label:Text(context.l10n.bookingText('choose'))),
           ],
         ),
       )),
