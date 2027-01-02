@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_language.dart';
+import 'booking_labels.dart';
+import 'booking_options.dart';
 import 'app_localizations.dart';
 import 'pwa_install.dart';
 import 'dashboard_common.dart';
@@ -612,20 +614,21 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
     if (_booking) return;
     setState(() => _booking = true);
     try {
-      final results = await Future.wait([
-        widget.client
-            .from('wash_services')
-            .select()
-            .eq('wash_id', wash['id'])
-            .timeout(_initialQueryTimeout),
+      final id = wash['id'].toString();
+      final (fresh, services, recentVehicles) = await (
+        widget.client.rpc('booking_by_link',params:{'p_wash':id}).timeout(_initialQueryTimeout),
+        currentPackages(widget.client,id),
         _recentVehicleSuggestions(),
-      ]);
+      ).wait;
       if (!mounted) return;
-      final services = results[0];
+      if (fresh is! Map<String,dynamic> || fresh['is_open'] != true) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(context.l10n.text('booking_unavailable'))));
+        return;
+      }
+      wash = fresh;
       if(services.isEmpty){
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(context.l10n.text('no_packages')))); return;
       }
-      final recentVehicles = results[1];
       final token = await Navigator.of(context).push<String>(
         MaterialPageRoute(
           fullscreenDialog: true,
@@ -814,10 +817,8 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
               Expanded(
                 child: Text(
                   _city == null
-                      ? context.l10n.text('car_washes')
-                      : context.l10n
-                            .text('car_washes_near')
-                            .replaceAll('{city}', _city!),
+                      ? '1 · ${context.l10n.text('car_washes')}'
+                      : '1 · ${context.l10n.text('car_washes_near').replaceAll('{city}', _city!)}',
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
@@ -1074,6 +1075,11 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
             ),
             if(wash['working_hours']?.toString().trim().isNotEmpty==true)
               Text("${context.l10n.text('hours')} · ${wash['working_hours']}"),
+            if(wash['is_open']==true)
+              if(wash['slot_minutes']==null)
+                Text(context.l10n.bookingText('manual'))
+              else
+                NextVisit(key:ValueKey((id,_washRequestId)),client:widget.client,wash:id),
             if (wash['loyalty_offer']?.toString().isNotEmpty == true)
               Align(
                 alignment: AlignmentDirectional.centerStart,
@@ -1171,6 +1177,7 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                     child: Center(child: Text(context.l10n.text('history_empty'))),
                   ),
                 for (final ticket in history)
+                  Card(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
                   ExpansionTile(
                     leading: const Icon(Icons.directions_car_outlined),
                     title: Text('${ticket['plate_number'] ?? '—'} · ${ticketServiceLabel(ticket)}'),
@@ -1180,10 +1187,6 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                       ' · ${money(ticket['price'])}',
                     ),
                     children: [
-                      if(_shops[ticket['wash_id']] case final shop?) ...[
-                        Text(shop['name']?.toString()??''),
-                        FilledButton(onPressed:shop['is_open']==true&&!_booking?()=>_book(shop,previous:ticket):null,child:Text(context.l10n.text('repeat_visit'))),
-                      ],
                       Text(context.l10n.text(ticket['status'].toString())),
                       Padding(
                         padding: const EdgeInsets.all(12),
@@ -1191,6 +1194,16 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
                       ),
                     ],
                   ),
+                  if(_shops[ticket['wash_id']] case final shop?)
+                    Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:Wrap(
+                      alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:8,
+                      children:[
+                        Text(shop['name']?.toString()??''),
+                        FilledButton.tonalIcon(onPressed:!_booking?()=>_book(shop,previous:ticket):null,
+                          icon:const Icon(Icons.replay,size:18),label:Text(context.l10n.text('repeat_visit'))),
+                      ],
+                    )),
+                  ])),
               ],
             ),
           ),
@@ -1400,7 +1413,11 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
   DateTime? _pickupEndTime;
   double? _pickupLat;
   double? _pickupLng;
-  double _price = 0;
+  late List<ServiceRow> _catalogue;
+  bool _changed = false;
+  bool _compact = false;
+  int _scheduleRevision = 0;
+  BookingQuote get _quote => BookingQuote(_catalogue,_services,_size??'',_pickupRequested);
   bool _pickupRequested = false;
   bool _saving = false;
   bool _suggestedSize = false;
@@ -1418,11 +1435,15 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
     final t=widget.previous;
     if(t!=null){
       _selectRecent(t);
-      _customerName.text=t['customer_name']?.toString()??'';
-      _customerPhone.text=t['customer_phone']?.toString()??'';
-      final names=t['service_names'] is List?t['service_names'] as List:[t['service_name']];
-      _services.addAll(widget.services.where((s)=>names.contains(s['name'])).map((s)=>s['name'].toString()));
-      _updatePrices();
+      final name=t['customer_name']?.toString().trim()??'';
+      final phone=t['customer_phone']?.toString().trim()??'';
+      if(name.isNotEmpty)_customerName.text=name;
+      if(phone.isNotEmpty)_customerPhone.text=phone;
+      final names=previousPackages(t);
+      _services.addAll(_catalogue.where((s)=>names.contains(s['name'])).map((s)=>s['name'].toString()));
+      _changed=_services.length!=names.length;
+      if(_changed)_services.clear();
+      _compact=!_changed && _services.isNotEmpty && _size!=null && _plate.text.trim().isNotEmpty;
     }
   }
 
@@ -1434,7 +1455,6 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
       _size = const ['sedan','suv','pickup'].contains(size) ? size : suggestedCarSize(_brandModel.text);
       _suggestedSize = _size != null;
     });
-    _updatePrices();
   }
 
   void _matchRecentPlate(String value) {
@@ -1452,7 +1472,6 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
     final guess = suggestedCarSize(info);
     if (guess == null && _suggestedSize) {
       setState(() { _size = null; _suggestedSize = false; });
-      _updatePrices();
       return;
     }
     if (guess != null && _size != guess) {
@@ -1460,7 +1479,6 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
         _size = guess;
         _suggestedSize = true;
       });
-      _updatePrices();
     }
   }
 
@@ -1483,7 +1501,7 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
       carSize: _size!,
       serviceName: _services.first,
       serviceNames: _services.toList(),
-      price: _displayedPrice,
+      price: _quote.total,
       scheduledTime: _scheduled!,
       pickupLat: _pickupRequested ? _pickupLat : null,
       pickupLng: _pickupRequested ? _pickupLng : null,
@@ -1492,11 +1510,28 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
     );
     setState(() => _saving = true);
     try {
+      final client=widget.client;
+      if(client!=null){
+        final current=await currentPackages(client,widget.wash['id'].toString());
+        if(!mounted)return;
+        if(!_quote.matches(BookingQuote(current,_services,_size!,_pickupRequested))){
+          setState((){
+            _catalogue=current;
+            if(_services.any((name)=>!current.any((s)=>s['name']==name)))_services.clear();
+            _compact=false;
+            _changed=true;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(context.l10n.bookingText('changed'))));
+          return;
+        }
+      }
       final token = await widget.onSubmit(draft, _requestId);
       if (mounted) Navigator.pop(context, token);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.l10n.text(error.toString().contains('VISIT_UNAVAILABLE')?'slot_taken':'sub_action_failed'))));
+        final taken=error.toString().contains('VISIT_UNAVAILABLE');
+        if(taken)setState((){_scheduled=null;_pickupEndTime=null;_scheduleRevision++;});
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.l10n.text(taken?'slot_taken':'sub_action_failed'))));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -1509,17 +1544,9 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
     _customerName.text =
         widget.user.userMetadata?['full_name']?.toString() ?? '';
     _customerPhone.text = widget.user.userMetadata?['phone']?.toString() ?? '';
+    _catalogue=widget.services;
     _prefill();
   }
-
-  double get _pickupDeliveryFee =>
-      maxPickupDeliveryFee(widget.services, _services);
-
-  double get _displayedPrice => pickupTotalPrice(
-    _price,
-    _pickupDeliveryFee,
-    pickupRequested: _pickupRequested,
-  );
 
   @override
   void dispose() {
@@ -1616,15 +1643,41 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
     setState(() => _pickupEndTime = end);
   }
 
-  void _updatePrices() {
-    setState(() {
-      _price = 0;
-      for (final service in widget.services.where(
-        (row) => _services.contains(row['name']?.toString()),
-      )) {
-        _price += servicePriceForVehicleSize(service, _size);
-      }
-    });
+  Widget _heading(int step,String key) => Padding(
+    padding:const EdgeInsets.symmetric(vertical:8),
+    child:Text('$step · ${context.l10n.bookingText(key)}',style:Theme.of(context).textTheme.titleMedium),
+  );
+
+  Widget _timeOptions(){
+    final l=context.l10n;
+    final client=widget.client;
+    final quick=client!=null && widget.wash['slot_minutes']!=null;
+    return Wrap(spacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+      if(quick && _scheduled==null)
+        NextVisit(key:ValueKey(_scheduleRevision),client:client,wash:widget.wash['id'].toString(),
+          select:(slot)=>setState((){_scheduled=slot;_pickupEndTime=null;})),
+      if(_scheduled!=null)
+        Text(shortDate(_scheduled), textDirection:TextDirection.ltr,style:Theme.of(context).textTheme.titleMedium),
+      OutlinedButton.icon(
+        onPressed:_pickDateTime,
+        icon:const Icon(Icons.schedule),
+        label:Text(quick || _scheduled!=null? l.bookingText('another'):l.text('choose_appointment_time'))),
+    ]);
+  }
+
+  Widget _breakdown(){
+    final q=_quote;
+    final l=context.l10n;
+    Widget line(String name,String value)=>Row(children:[
+      Expanded(child:Text(name)),Text(value,textDirection:TextDirection.ltr)
+    ]);
+    return Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Column(children:[
+      line('${l.text('service')} · ${l.text(_size!)}',money(q.baseCents/100)),
+      if(q.baseCents>q.netCents)line(l.bookingText('discount'),'-${money((q.baseCents-q.netCents)/100)}'),
+      if(_pickupRequested)line(l.bookingText('fee'),money(q.feeCents/100)),
+      const Divider(),
+      line(l.bookingText('total'),money(q.total)),
+    ]));
   }
 
   @override
@@ -1646,7 +1699,14 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
                 padding: const EdgeInsets.all(16),
                 children: [
           if(widget.wash['working_hours']!=null) Text("${context.l10n.text('hours')} · ${widget.wash['working_hours']}"),
-          if(widget.wash['slot_minutes']==null) Text(context.l10n.text('pending_visit')),
+          _heading(2,'vehicle'),
+          if(_changed)Text(context.l10n.bookingText('changed'),style:TextStyle(color:Theme.of(context).colorScheme.error)),
+          if(_compact)...[
+            ListTile(contentPadding:EdgeInsets.zero,
+              title:Text('${_plate.text} · ${context.l10n.text(_size!)}'),
+              subtitle:Text(_services.join(' + ')),
+              trailing:IconButton(tooltip:context.l10n.bookingText('edit'),icon:const Icon(Icons.edit_outlined),onPressed:()=>setState(()=>_compact=false))),
+          ]else...[
           if (_recentVehicles.isNotEmpty) ...[
             Text(context.l10n.text('recent_vehicles'),
                 style: Theme.of(context).textTheme.titleSmall),
@@ -1700,7 +1760,6 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
                 _size = value;
                 _suggestedSize = false;
               });
-              _updatePrices();
             },
           ),
           const SizedBox(height: 10),
@@ -1708,12 +1767,17 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
             alignment: AlignmentDirectional.centerStart,
             child: Text(context.l10n.text('service')),
           ),
-          for (final service in widget.services)
+          if(_catalogue.isEmpty)Text(context.l10n.text('no_packages')),
+          for (final service in _catalogue)
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               value: _services.contains(service['name']?.toString()),
               title: Text(service['name']?.toString() ?? ''),
-              subtitle: Text(money(servicePriceForVehicleSize(service, _size))),
+              subtitle: Text(_size==null?context.l10n.text('car_size'):[
+                money(servicePriceForVehicleSize(service, _size)),
+                if(asDouble(service['discount_percent'])>0)
+                  context.l10n.text('discount_offer').replaceAll('{percent}',percentageText(service['discount_percent'])),
+              ].join(' · ')),
               dense: true,
               onChanged: (selected) {
                 final name = service['name']?.toString();
@@ -1725,23 +1789,20 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
                     _services.remove(name);
                   }
                 });
-                _updatePrices();
               },
             ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _pickDateTime,
-            icon: const Icon(Icons.schedule),
-            label: Text(_scheduled == null
-                ? context.l10n.text('choose_appointment_time') : shortDate(_scheduled)),
-          ),
+          ],
+          if (_size!=null && _services.isNotEmpty)_breakdown(),
+          _heading(3,'when'),
+          if(widget.wash['slot_minutes']==null)Text(context.l10n.bookingText('manual')),
+          _timeOptions(),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(context.l10n.text('request_pickup')),
             subtitle: Text(
               context.l10n
                   .text('pickup_fee_label')
-                  .replaceAll('{fee}', money(_pickupDeliveryFee)),
+                  .replaceAll('{fee}', money(maxPickupDeliveryFee(_catalogue,_services))),
             ),
             value: _pickupRequested,
             onChanged: (value) => setState(() => _pickupRequested = value),
@@ -1819,8 +1880,9 @@ class _BookAppointmentPageState extends State<BookAppointmentPage> {
                       _pickupRequested && _pickupAddress.text.trim().length<5?context.l10n.text('pickup_address_required'):
                       _plate.text.trim().isEmpty?context.l10n.text('plate_number'):_size==null?context.l10n.text('car_size'):
                       _services.isEmpty?context.l10n.text('service_package'):_customerName.text.trim().isEmpty?context.l10n.text('customer_name_short_required'):
-                      context.l10n.text('choose_appointment_time'),style:Theme.of(context).textTheme.bodySmall),
-                  Text(context.l10n.text('price_label').replaceAll('{price}', money(_displayedPrice)),
+                      context.l10n.text(_scheduled!=null && _scheduled!.isAfter(DateTime.now()) && _pickupRequested?'pickup_window_end':'choose_appointment_time'),style:Theme.of(context).textTheme.bodySmall),
+                  if(_size!=null && _services.isNotEmpty)
+                    Text('${context.l10n.bookingText('total')}  ${money(_quote.total)}',
                       style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   FilledButton.icon(
