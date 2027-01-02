@@ -83,7 +83,12 @@
         ),
       ).catch((error) => {
         console.error('Could not unregister old service workers:', error);
-      });
+      }).then(() => {
+        // A new worker waits until tabs using the current build have closed.
+        return navigator.serviceWorker.register(
+          new URL('offline-worker.js', document.baseURI), {scope: './', updateViaCache: 'none'}
+        );
+      }).catch(() => console.warn('Offline installation unavailable.'));
     }
   </script>
 </head>
